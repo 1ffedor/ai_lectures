@@ -1,0 +1,40 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Secrets (DEEPSEEK_API_KEY, TRAINER_*, OCR_*) come from backend/.env;
+    # values below override only what must differ inside the container.
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      APP_ENV: production
+      # Same-origin in production (frontend nginx proxies /api -> backend),
+      # so CORS is only a fallback for direct access.
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost}
+      DATABASE_URL: sqlite:////data/boardsync.db
+      STORAGE_DIR: /data
+    volumes:
+      - backend_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+
+volumes:
+  backend_data:
