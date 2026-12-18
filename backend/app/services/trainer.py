@@ -12,6 +12,7 @@ import base64
 import httpx
 
 from app.config import Settings
+from app.services.trainer_log import log_llm_reply
 from app.services.trainer_prompt import (
     ANALYZE_PROMPT,
     GENERATE_PROMPT,
@@ -56,15 +57,19 @@ class DeepSeekTrainer:
                 },
             )
             r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"]
-        except Exception:
+            body = r.json()
+            return body["choices"][0]["message"]["content"]
+        except Exception as exc:
+            log_llm_reply(self.settings, "error", raw=None, parsed=None, source="error", error=str(exc))
             return None
 
     def analyze(self, image: bytes) -> tuple[dict, str]:
         raw = self._ask(ANALYZE_PROMPT, image)
         data = parse_json(raw) if raw else None
         if data is None:
+            log_llm_reply(self.settings, "analyze", raw=raw, parsed=None, source="fallback")
             return fallback_analysis(), "fallback"
+        log_llm_reply(self.settings, "analyze", raw=raw, parsed=data, source="llm")
         return normalise_analysis(data), "llm"
 
     def generate(self, image: bytes, answers: dict) -> tuple[dict, str]:
@@ -76,10 +81,13 @@ class DeepSeekTrainer:
         )
         data = parse_json(raw) if raw else None
         if data is None:
+            log_llm_reply(self.settings, "generate", raw=raw, parsed=None, source="fallback")
             return fallback_app(), "fallback"
         app = normalise_app(data)
         if app is None:
+            log_llm_reply(self.settings, "generate", raw=raw, parsed=data, source="fallback")
             return fallback_app(), "fallback"
+        log_llm_reply(self.settings, "generate", raw=raw, parsed=data, source="llm")
         return app, "llm"
 
 

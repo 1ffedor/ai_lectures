@@ -210,3 +210,29 @@ def test_fallback_app_is_self_contained_and_has_reset():
     assert "reset" in app["javascript"].lower() or "сброс" in app["html"].lower()
     doc = build_document(app)
     assert "<script>" in doc and "<style>" in doc
+
+
+def test_llm_reply_is_logged(tmp_path):
+    import json
+    from app.config import get_settings
+    from app.services.trainer_log import log_llm_reply
+
+    s = get_settings()
+    old = s.storage_dir
+    s.storage_dir = str(tmp_path)
+    try:
+        log_llm_reply(s, "generate", raw='{"title": "T"}', parsed={"title": "T"}, source="llm")
+        log_llm_reply(s, "generate", raw="not json", parsed=None, source="fallback", error=None)
+        path = tmp_path / "logs" / "trainer_llm.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 2
+        first = json.loads(lines[0])
+        assert first["stage"] == "generate"
+        assert first["parsed_ok"] is True
+        assert first["source"] == "llm"
+        assert first["raw"] == '{"title": "T"}'
+        second = json.loads(lines[1])
+        assert second["parsed_ok"] is False
+        assert second["source"] == "fallback"
+    finally:
+        s.storage_dir = old
