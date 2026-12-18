@@ -11,7 +11,8 @@ from app.db.base import init_db
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()
+    if get_settings().app_env != "test":
+        init_db()
     yield
 
 
