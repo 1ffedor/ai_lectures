@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -11,8 +12,19 @@ class Base(DeclarativeBase):
 
 
 def _make_engine(url: str):
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, connect_args=connect_args)
+    if url.startswith("sqlite"):
+        # make relative sqlite paths land in data/ regardless of the cwd
+        prefix = "sqlite:///"
+        if url.startswith(prefix) and not url.startswith("sqlite:////"):
+            raw = url[len(prefix):]
+            if raw and not raw.startswith(":memory:"):
+                p = Path(raw)
+                if not p.is_absolute():
+                    p = Path(__file__).resolve().parents[2] / p
+                p.parent.mkdir(parents=True, exist_ok=True)
+                url = f"{prefix}{p.as_posix()}"
+        return create_engine(url, connect_args={"check_same_thread": False})
+    return create_engine(url)
 
 
 def get_engine():

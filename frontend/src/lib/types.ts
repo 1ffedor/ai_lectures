@@ -2,6 +2,7 @@ export type Discipline = {
   id: string
   title: string
   description: string
+  color?: string
   created_at: string
 }
 
@@ -12,6 +13,7 @@ export type Lecture = {
   paper_style: 'blank' | 'lined' | 'grid' | string
   page_count: number
   created_at: string
+  updated_at?: string
 }
 
 export type Block = {
@@ -33,18 +35,37 @@ export type Block = {
 
 export type LectureDetail = Lecture & { blocks: Block[] }
 
-export type SyncAction = 'add' | 'update' | 'replace' | 'keep'
+export type SyncAction = 'add' | 'update' | 'replace' | 'attach' | 'keep'
+
+export type PlanNew = {
+  x: number
+  y: number
+  w: number
+  h: number
+  ocr_text: string
+  semantic: string
+  block_type?: string
+  pending_id?: string | null
+  pending_token?: string
+}
 
 export type PlanItem = {
   action: SyncAction
   confidence?: number
+  reason?: string
+  source?: string
+  needs_review?: boolean
   block_id?: string
+  new_index?: number
   pending_token?: string
-  new?: { x: number; y: number; w: number; h: number; ocr_text: string; semantic: string }
+  new?: PlanNew
 }
 
 export type ScanPreviewResponse = {
   scan_id: string
   plan: PlanItem[]
   blocks_found: number
+  preview_url?: string
+  source_url?: string
+  info?: Record<string, unknown>
 }

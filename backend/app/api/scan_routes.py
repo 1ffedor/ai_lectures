@@ -1,19 +1,25 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+import cv2
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.base import get_db
-from app.models import Block, Lecture, Scan
+from app.models import Block, Lecture, PendingBlock, Scan
 from app.schemas import BlockOut
 from app.services.scan import (
+    PAGE_H,
+    PAGE_W,
+    SCALE,
     _to_page,
     analyse_scan,
     apply_plan,
     decode_image,
     plan_for_lecture,
+    purge_pending,
     save_scan_image,
     undo_last_version,
 )
@@ -28,17 +34,52 @@ def _lecture(db: Session, lecture_id: str) -> Lecture:
     return lec
 
 
-def _plan_public(plan: list[dict]) -> list[dict]:
+def _parse_quad(raw: str | None) -> list[float] | None:
+    """Quad is passed as JSON '[[x,y],[x,y],[x,y],[x,y]]' in *image* pixels."""
+    if not raw:
+        return None
+    try:
+        import json
+
+        data = json.loads(raw)
+        if not isinstance(data, list) or len(data) != 4:
+            return None
+        out = []
+        for pt in data:
+            if not isinstance(pt, (list, tuple)) or len(pt) != 2:
+                return None
+            out.append([float(pt[0]), float(pt[1])])
+        return out
+    except Exception:
+        return None
+
+
+def _plan_public(plan: list[dict], pending_by_idx: dict[int, PendingBlock]) -> list[dict]:
     out = []
     for item in plan:
-        d = {"action": item["action"], "confidence": item.get("confidence", 1.0)}
+        d: dict = {
+            "action": item["action"],
+            "confidence": item.get("confidence", 1.0),
+            "reason": item.get("reason", ""),
+            "source": item.get("source", "fallback"),
+            "needs_review": bool(item.get("needs_review")) or item.get("confidence", 1.0) < 0.6,
+        }
         if item.get("block_id"):
             d["block_id"] = item["block_id"]
-        if item.get("new"):
-            n = item["new"]
+        idx = item.get("new_index")
+        if item.get("new") is not None and idx is not None:
+            new = item["new"]
+            d["new_index"] = idx
+            pb = pending_by_idx.get(idx)
             d["new"] = {
-                "x": n["x"], "y": n["y"], "w": n["w"], "h": n["h"],
-                "ocr_text": n.get("ocr_text", ""), "semantic": n.get("semantic", ""),
+                "x": new["x"],
+                "y": new["y"],
+                "w": new["w"],
+                "h": new["h"],
+                "ocr_text": new.get("ocr_text", ""),
+                "semantic": new.get("semantic", ""),
+                "block_type": new.get("block_type", "handwriting"),
+                "pending_id": pb.id if pb else None,
             }
         out.append(d)
     return out
@@ -48,6 +89,8 @@ def _plan_public(plan: list[dict]) -> list[dict]:
 async def scan_preview(
     lecture_id: str,
     file: UploadFile = File(...),
+    quad: str | None = Form(default=None),
+    rotation: int = Form(default=0),
     db: Session = Depends(get_db),
 ):
     """Upload board photo, run CV+OCR, return a *proposed* plan (not applied)."""
@@ -58,40 +101,89 @@ async def scan_preview(
         image = decode_image(data)
     except ValueError:
         raise HTTPException(status_code=400, detail="Некорректное изображение")
+
+    quad_arr = _parse_quad(quad)
     rel, digest = save_scan_image(settings, data)
-    scan = Scan(lecture_id=lecture.id, source_path=rel, image_hash=digest, status="analysed")
+    scan = Scan(
+        lecture_id=lecture.id,
+        source_path=rel,
+        image_hash=digest,
+        status="analysed",
+        rotation=int(rotation or 0),
+    )
     db.add(scan)
-    db.commit()
+    db.flush()
 
-    new_blocks = analyse_scan(settings, image)
-    plan = plan_for_lecture(db, settings, lecture, new_blocks)
-    # cache raw new blocks (with PNG bytes) on the scan for apply
-    scan.status = "preview"
-    db.commit()
+    new_blocks, straight, clean = analyse_scan(
+        settings,
+        image,
+        quad=quad_arr,
+        rotation=int(rotation or 0),
+    )
 
-    # store png bytes in memory only; for MVP re-encode via plan payload is not possible,
-    # so we persist proposed blocks as pending files and return tokens.
+    # save cleaned preview (straightened, background removed) for the UI
+    proc_rel = f"processed/{scan.id}.png"
+    proc_path = Path(settings.storage_dir) / proc_rel
+    proc_path.parent.mkdir(parents=True, exist_ok=True)
+    proc_ok, proc_buf = cv2.imencode(".png", clean)
+    if proc_ok:
+        proc_path.write_bytes(proc_buf.tobytes())
+        scan.processed_path = proc_rel
+
+    # stage every extracted block so apply can fetch PNG bytes by id
     pending_dir = Path(settings.storage_dir) / "pending" / scan.id
     pending_dir.mkdir(parents=True, exist_ok=True)
-    public_plan = _plan_public(plan)
-    for i, item in enumerate(public_plan):
-        new = item.get("new")
-        if new is None:
-            continue
-        src = None
-        # find matching raw block to write png
-        for raw in new_blocks:
-            # match by coordinates scaled
-            rb = _to_page(raw, 0)
-            if abs(rb["x"] - new["x"]) < 1e-6 and abs(rb["y"] - new["y"]) < 1e-6:
-                src = raw
-                break
-        if src is None:
-            continue
-        (pending_dir / f"{i}.png").write_bytes(src["png"])
-        item["pending_token"] = f"{scan.id}/{i}"
+    pending_rows: list[PendingBlock] = []
+    pending_by_idx: dict[int, PendingBlock] = {}
+    for i, raw in enumerate(new_blocks):
+        p_rel = f"pending/{scan.id}/{i}.png"
+        (pending_dir / f"{i}.png").write_bytes(raw["png"])
+        norm = _to_page(raw, i)
+        pb = PendingBlock(
+            scan_id=scan.id,
+            idx=i,
+            x=norm["x"],
+            y=norm["y"],
+            w=norm["w"],
+            h=norm["h"],
+            png_path=p_rel,
+            ocr_text=raw.get("ocr_text", ""),
+            semantic=raw.get("semantic", ""),
+            block_type=norm["block_type"],
+            fingerprint="",
+        )
+        db.add(pb)
+        pending_rows.append(pb)
+        pending_by_idx[i] = pb
 
-    return {"scan_id": scan.id, "plan": public_plan, "blocks_found": len(new_blocks)}
+    plan = plan_for_lecture(db, settings, lecture, new_blocks)
+    scan.status = "preview"
+    scan.info = {
+        "blocks_found": len(new_blocks),
+        "brightness": float(clean.mean()) if clean.size else 0.0,
+        "straightened": [int(straight.shape[1]), int(straight.shape[0])],
+        "page_size": [PAGE_W, PAGE_H],
+        "scale": SCALE,
+    }
+    db.commit()
+
+    public_plan = _plan_public(plan, pending_by_idx)
+    # The plan already works on the notebook canvas: apply uses the same
+    # coordinates, so tell the API where the first scan's blocks start.
+    for item in public_plan:
+        idx = item.get("new_index")
+        pb = pending_by_idx.get(idx) if idx is not None else None
+        if pb is not None:
+            item["pending_token"] = f"{scan.id}/{idx}"
+
+    return {
+        "scan_id": scan.id,
+        "plan": public_plan,
+        "blocks_found": len(new_blocks),
+        "preview_url": f"/api/files/scans/{scan.id}/processed",
+        "source_url": f"/api/files/scans/{scan.id}/source",
+        "info": scan.info,
+    }
 
 
 @router.post("/api/lectures/{lecture_id}/scan/apply")
@@ -109,19 +201,35 @@ def scan_apply(
         raise HTTPException(status_code=404, detail="Scan not found")
 
     plan = payload.get("plan") or []
-    # hydrate pending PNGs back into `new` items
     for item in plan:
         new = item.get("new") or {}
-        token = item.get("pending_token")
-        if token:
-            idx = token.split("/")[-1]
-            p = Path(settings.storage_dir) / "pending" / scan.id / f"{idx}.png"
-            if p.exists():
-                new["_png"] = p.read_bytes()
+        pending_id = new.get("pending_id")
+        if pending_id:
+            pb = db.get(PendingBlock, pending_id)
+            if pb is not None:
+                new["_png"] = (Path(settings.storage_dir) / pb.png_path).read_bytes()
+                new.setdefault("ocr_text", pb.ocr_text)
+                new.setdefault("semantic", pb.semantic)
+                new.setdefault("block_type", pb.block_type)
+        else:
+            token = new.get("pending_token") or item.get("pending_token")
+            if token and "/" in str(token):
+                sid, idx = str(token).split("/")[-2:]
+                pb = (
+                    db.query(PendingBlock)
+                    .filter_by(scan_id=sid, idx=int(idx))
+                    .first()
+                )
+                if pb is not None:
+                    new["_png"] = (Path(settings.storage_dir) / pb.png_path).read_bytes()
+                    new.setdefault("ocr_text", pb.ocr_text)
+                    new.setdefault("semantic", pb.semantic)
+                    new.setdefault("block_type", pb.block_type)
         item["new"] = new
 
     events = apply_plan(db, settings, lecture, scan, plan)
     scan.status = "applied"
+    purge_pending(db, settings, scan)
     db.commit()
 
     blocks = (
@@ -137,16 +245,39 @@ def scan_apply(
 def undo(lecture_id: str, db: Session = Depends(get_db)):
     lecture = _lecture(db, lecture_id)
     reverted = undo_last_version(db, get_settings(), lecture)
+    db.refresh(lecture)
     blocks = (
         db.query(Block).filter_by(lecture_id=lecture.id).order_by(Block.z_index).all()
     )
-    return {"reverted": reverted, "blocks": [BlockOut.model_validate(b).model_dump() for b in blocks]}
+    return {
+        "reverted": reverted,
+        "page_count": lecture.page_count,
+        "blocks": [BlockOut.model_validate(b).model_dump() for b in blocks],
+    }
 
 
 @router.get("/api/files/blocks/{name}")
 def get_block_file(name: str):
     settings = get_settings()
     p = Path(settings.storage_dir) / "blocks" / name
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(p, media_type="image/png")
+
+
+@router.get("/api/files/scans/{scan_id}/{kind}")
+def get_scan_file(scan_id: str, kind: str, db: Session = Depends(get_db)):
+    settings = get_settings()
+    scan = db.get(Scan, scan_id)
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    if kind == "processed":
+        rel = scan.processed_path
+    elif kind == "source":
+        rel = scan.source_path
+    else:
+        raise HTTPException(status_code=404, detail="Unknown file kind")
+    p = Path(settings.storage_dir) / rel
     if not p.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(p, media_type="image/png")

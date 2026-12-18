@@ -6,11 +6,13 @@ from pydantic import BaseModel, ConfigDict, Field
 class DisciplineCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     description: str = ""
+    color: str = "indigo"
 
 
 class DisciplineUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
+    color: str | None = None
 
 
 class DisciplineOut(BaseModel):
@@ -18,6 +20,7 @@ class DisciplineOut(BaseModel):
     id: str
     title: str
     description: str
+    color: str
     created_at: dt.datetime
 
 
@@ -29,6 +32,7 @@ class LectureCreate(BaseModel):
 class LectureUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     paper_style: str | None = None
+    page_count: int | None = Field(default=None, ge=1, le=200)
 
 
 class LectureOut(BaseModel):
@@ -39,6 +43,7 @@ class LectureOut(BaseModel):
     paper_style: str
     page_count: int
     created_at: dt.datetime
+    updated_at: dt.datetime
 
 
 class BlockOut(BaseModel):
@@ -72,3 +77,14 @@ class BlockUpdate(BaseModel):
 
 class LectureDetail(LectureOut):
     blocks: list[BlockOut] = []
+
+
+class ScanInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    status: str
+    source_path: str
+    processed_path: str
+    rotation: int
+    created_at: dt.datetime
+    info: dict = {}

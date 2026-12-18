@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db.base import get_db
-from app.models import Block, Discipline, Lecture
+from app.models import Block, Discipline, Lecture, Scan, SyncEvent
 from app.schemas import (
     BlockOut,
     BlockUpdate,
@@ -13,6 +15,7 @@ from app.schemas import (
     LectureDetail,
     LectureOut,
     LectureUpdate,
+    ScanInfo,
 )
 
 router = APIRouter()
@@ -20,7 +23,16 @@ router = APIRouter()
 
 @router.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "boardsync-backend"}
+    settings = get_settings()
+    return {
+        "status": "ok",
+        "service": "boardsync-backend",
+        "ai": {
+            "deepseek_configured": bool(settings.deepseek_api_key),
+            "model": settings.deepseek_model,
+            "ocr_provider": settings.ocr_provider or "none",
+        },
+    }
 
 
 def _get_or_404(db: Session, model, obj_id: str):
@@ -35,7 +47,7 @@ def _get_or_404(db: Session, model, obj_id: str):
 
 @router.post("/api/disciplines", response_model=DisciplineOut, status_code=201)
 def create_discipline(payload: DisciplineCreate, db: Session = Depends(get_db)):
-    d = Discipline(title=payload.title, description=payload.description)
+    d = Discipline(title=payload.title, description=payload.description, color=payload.color)
     db.add(d)
     db.commit()
     db.refresh(d)
@@ -67,6 +79,7 @@ def delete_discipline(discipline_id: str, db: Session = Depends(get_db)):
     d = _get_or_404(db, Discipline, discipline_id)
     db.delete(d)
     db.commit()
+    return JSONResponse(status_code=204, content=None)
 
 
 # --- Lectures ---
@@ -86,9 +99,7 @@ def create_lecture(discipline_id: str, payload: LectureCreate, db: Session = Dep
     return lec
 
 
-@router.get(
-    "/api/disciplines/{discipline_id}/lectures", response_model=list[LectureOut]
-)
+@router.get("/api/disciplines/{discipline_id}/lectures", response_model=list[LectureOut])
 def list_lectures(discipline_id: str, db: Session = Depends(get_db)):
     _get_or_404(db, Discipline, discipline_id)
     return (
@@ -103,7 +114,10 @@ def list_lectures(discipline_id: str, db: Session = Depends(get_db)):
 def get_lecture(lecture_id: str, db: Session = Depends(get_db)):
     lec = _get_or_404(db, Lecture, lecture_id)
     blocks = (
-        db.query(Block).filter_by(lecture_id=lecture_id).order_by(Block.z_index).all()
+        db.query(Block)
+        .filter_by(lecture_id=lecture_id)
+        .order_by(Block.page, Block.z_index)
+        .all()
     )
     data = LectureOut.model_validate(lec).model_dump()
     data["blocks"] = [BlockOut.model_validate(b).model_dump() for b in blocks]
@@ -125,6 +139,7 @@ def delete_lecture(lecture_id: str, db: Session = Depends(get_db)):
     lec = _get_or_404(db, Lecture, lecture_id)
     db.delete(lec)
     db.commit()
+    return JSONResponse(status_code=204, content=None)
 
 
 # --- Blocks ---
@@ -145,5 +160,48 @@ def update_block(block_id: str, payload: BlockUpdate, db: Session = Depends(get_
 @router.delete("/api/blocks/{block_id}", status_code=204)
 def delete_block(block_id: str, db: Session = Depends(get_db)):
     b = _get_or_404(db, Block, block_id)
+    lec = b.lecture
     db.delete(b)
+    db.flush()
+    if lec is not None:
+        remaining = db.query(Block.page).filter_by(lecture_id=lec.id).order_by(Block.page.desc()).first()
+        lec.page_count = max(1, (remaining[0] + 1) if remaining else 1)
     db.commit()
+    return JSONResponse(status_code=204, content=None)
+
+
+# --- Scans & history ---
+
+
+@router.get("/api/lectures/{lecture_id}/scans", response_model=list[ScanInfo])
+def list_scans(lecture_id: str, db: Session = Depends(get_db)):
+    _get_or_404(db, Lecture, lecture_id)
+    return (
+        db.query(Scan)
+        .filter_by(lecture_id=lecture_id)
+        .order_by(Scan.created_at.desc())
+        .all()
+    )
+
+
+@router.get("/api/lectures/{lecture_id}/history")
+def list_history(lecture_id: str, db: Session = Depends(get_db)):
+    _get_or_404(db, Lecture, lecture_id)
+    rows = (
+        db.query(SyncEvent)
+        .filter_by(lecture_id=lecture_id)
+        .order_by(SyncEvent.created_at.desc(), SyncEvent.version.desc())
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "id": e.id,
+            "action": e.action,
+            "block_id": e.block_id,
+            "scan_id": e.scan_id,
+            "version": e.version,
+            "created_at": e.created_at,
+        }
+        for e in rows
+    ]
