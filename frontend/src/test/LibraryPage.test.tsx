@@ -84,4 +84,48 @@ describe('LibraryPage', () => {
     expect(screen.getByText('Лекция 1')).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
+
+  it('renders brand-style cards: monogram, counts, primary action and lecture menu', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/disciplines') {
+          return { ok: true, status: 200, json: async () => [{ id: 'd1', title: 'физика', description: '', created_at: 'x' }] }
+        }
+        if (url === '/api/disciplines/d1/lectures') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [{ id: 'l1', discipline_id: 'd1', title: 'Механика', paper_style: 'lined', page_count: 3, created_at: 'x' }],
+          }
+        }
+        return { ok: true, status: 200, json: async () => [] }
+      }),
+    )
+    render(<MemoryRouter><LibraryPage /></MemoryRouter>)
+    await screen.findByText('Механика')
+    // monogram letter from the discipline title, rendered as a brand tile
+    expect(screen.getByText('Ф')).toBeInTheDocument()
+    expect(screen.getByText('1 лекция')).toBeInTheDocument()
+    expect(screen.getByText(/Листов: 3/)).toBeInTheDocument()
+    // primary action leads to the notebook; secondary ones live in the ⋯ menu
+    expect(screen.getByRole('link', { name: 'Открыть' })).toHaveAttribute('href', '/lectures/l1')
+    const menu = screen.getByText('⋯').closest('details') as HTMLElement
+    expect(menu).not.toBeNull()
+    expect(menu.textContent).toContain('Сканировать доску')
+    expect(menu.textContent).toContain('Сохранённые тренажёры')
+    // department link in the hero
+    expect(screen.getByRole('link', { name: 'Кафедра ИУ-3' })).toHaveAttribute('href', 'https://www.itbmstu.ru/')
+    vi.unstubAllGlobals()
+  })
+
+  it('shows a brand empty state with a CTA to the new discipline field', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => [] })))
+    render(<MemoryRouter><LibraryPage /></MemoryRouter>)
+    expect(await screen.findByText('Пока пусто')).toBeInTheDocument()
+    const cta = screen.getByRole('link', { name: 'Создать первую дисциплину' })
+    fireEvent.click(cta)
+    expect(screen.getByLabelText('Название новой дисциплины')).toHaveFocus()
+    vi.unstubAllGlobals()
+  })
 })
