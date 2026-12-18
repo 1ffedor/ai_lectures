@@ -1,4 +1,5 @@
 import type {
+  Block,
   Discipline,
   Lecture,
   LectureDetail,
@@ -28,6 +29,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  // Disciplines
   listDisciplines: () => req<Discipline[]>('/disciplines'),
   createDiscipline: (title: string, description = '') =>
     req<Discipline>('/disciplines', {
@@ -36,6 +38,7 @@ export const api = {
     }),
   deleteDiscipline: (id: string) => req<void>(`/disciplines/${id}`, { method: 'DELETE' }),
 
+  // Lectures
   listLectures: (disciplineId: string) =>
     req<Lecture[]>(`/disciplines/${disciplineId}/lectures`),
   createLecture: (disciplineId: string, title: string, paperStyle = 'lined') =>
@@ -45,32 +48,39 @@ export const api = {
     }),
   deleteLecture: (id: string) => req<void>(`/lectures/${id}`, { method: 'DELETE' }),
 
+  // Notebook
   getLecture: (id: string) => req<LectureDetail>(`/lectures/${id}`),
-  updateLecture: (id: string, patch: { title?: string; paper_style?: string }) =>
+  updateLecture: (id: string, patch: { title?: string; paper_style?: string; page_count?: number }) =>
     req<Lecture>(`/lectures/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 
-  previewScan: (lectureId: string, file: File) => {
+  // Scanning & sync
+  previewScan: (lectureId: string, file: File, opts?: { rotation?: number }) => {
     const fd = new FormData()
     fd.append('file', file)
+    if (opts?.rotation) fd.append('rotation', String(opts.rotation))
     return req<ScanPreviewResponse>(`/lectures/${lectureId}/scan/preview`, {
       method: 'POST',
       body: fd,
     })
   },
   applyPlan: (lectureId: string, scanId: string, plan: PlanItem[]) =>
-    req<{ applied: number; blocks: LectureDetail['blocks'] }>(
-      `/lectures/${lectureId}/scan/apply`,
-      { method: 'POST', body: JSON.stringify({ scan_id: scanId, plan }) },
-    ),
+    req<{ applied: number; blocks: Block[] }>(`/lectures/${lectureId}/scan/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ scan_id: scanId, plan }),
+    }),
   undo: (lectureId: string) =>
-    req<{ reverted: number; blocks: LectureDetail['blocks'] }>(`/lectures/${lectureId}/undo`, {
+    req<{ reverted: number; page_count?: number; blocks: Block[] }>(`/lectures/${lectureId}/undo`, {
       method: 'POST',
     }),
 
+  // Blocks
   updateBlock: (blockId: string, patch: Record<string, unknown>) =>
-    req(`/blocks/${blockId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    req<Block>(`/blocks/${blockId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteBlock: (blockId: string) => req<void>(`/blocks/${blockId}`, { method: 'DELETE' }),
 }
 
 export const blockFileUrl = (pngPath: string) =>
   `${BASE}/files/blocks/${pngPath.split('/').pop()}`
+
+export const scanPreviewUrl = (scanId: string) => `${BASE}/files/scans/${scanId}/processed`
+export const scanSourceUrl = (scanId: string) => `${BASE}/files/scans/${scanId}/source`

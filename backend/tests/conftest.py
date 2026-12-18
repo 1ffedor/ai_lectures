@@ -1,5 +1,4 @@
 import os
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -7,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-os.environ.setdefault("APP_ENV", "test")
+os.environ["APP_ENV"] = "test"
 
 from app import models  # noqa: E402,F401  (register mappers before create_all)
 from app.db.base import Base, get_db  # noqa: E402
@@ -26,8 +25,15 @@ def temp_db(tmp_path: Path):
 
 
 @pytest.fixture()
-def client(temp_db):
+def client(temp_db, tmp_path):
+    from app.config import get_settings
     from app.main import create_app
+
+    # point settings at the temp storage, no real files
+    get_settings.cache_clear()
+    s = get_settings()
+    s.app_env = "test"
+    s.storage_dir = str(tmp_path)
 
     engine, TestingSession = temp_db
 
@@ -42,3 +48,4 @@ def client(temp_db):
     app.dependency_overrides[get_db] = _override_get_db
     with TestClient(app) as c:
         yield c
+    get_settings.cache_clear()
