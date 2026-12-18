@@ -4,6 +4,7 @@ import { LibraryPage } from './pages/LibraryPage'
 import { ScanPage } from './pages/ScanPage'
 import { NotebookPage } from './pages/NotebookPage'
 import { TrainerPage } from './pages/TrainerPage'
+import { SavedTrainersPage } from './pages/SavedTrainersPage'
 
 function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
@@ -23,7 +24,7 @@ function ThemeToggle() {
 }
 
 function SiteHeader() {
-  const navClass = ({ isActive }: { isActive: boolean }) => `rounded-lg px-3 py-2 text-sm transition-colors ${isActive ? 'bg-indigo-600 text-white' : 'text-neutral-100 hover:bg-neutral-800'}`
+  const navClass = ({ isActive }: { isActive: boolean }) => `rounded-lg px-2 py-2 text-xs transition-colors sm:px-3 sm:text-sm ${isActive ? 'bg-indigo-600 text-white' : 'text-neutral-100 hover:bg-neutral-800'}`
   return (
     <header className="app-header flex items-center">
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap sm:px-8">
@@ -33,6 +34,7 @@ function SiteHeader() {
         <nav className="order-3 flex w-full gap-1 sm:order-none sm:w-auto" aria-label="Основное меню">
           <NavLink end to="/" className={navClass}>Библиотека</NavLink>
           <NavLink to="/trainer" className={navClass}>Тренажёр</NavLink>
+          <NavLink to="/trainers" className={navClass}>Мои тренажёры</NavLink>
         </nav>
         <ThemeToggle />
       </div>
@@ -50,6 +52,8 @@ export default function App() {
         <Route path="/lectures/:lectureId/notebook" element={<NotebookPage />} />
         <Route path="/trainer" element={<TrainerPage />} />
         <Route path="/trainer/:lectureId" element={<TrainerPage />} />
+        <Route path="/trainers" element={<SavedTrainersPage />} />
+        <Route path="/lectures/:lectureId/trainers" element={<SavedTrainersPage />} />
         <Route path="/lectures/:lectureId" element={<NotebookPage />} />
       </Routes>
     </BrowserRouter>

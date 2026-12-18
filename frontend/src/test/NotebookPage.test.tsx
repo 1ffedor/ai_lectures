@@ -70,6 +70,7 @@ describe('NotebookPage', () => {
     await waitFor(() => expect(screen.getByText('Кинематика')).toBeInTheDocument())
     expect(screen.getByText(/блоков: 1/)).toBeInTheDocument()
     expect(screen.getByText(/Стр\. 1 \/ 1/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Скачать PDF' })).toHaveAttribute('href', '/api/lectures/lec1/pdf')
   })
 
   it('renders each A4 sheet in the scrolling notebook', async () => {

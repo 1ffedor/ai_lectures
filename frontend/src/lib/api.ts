@@ -8,6 +8,7 @@ import type {
   TrainerAnalyzeResponse,
   TrainerAnswerResponse,
   TrainerApp,
+  SavedTrainer,
 } from './types'
 
 const BASE = '/api'
@@ -53,6 +54,8 @@ export const api = {
 
   // Notebook
   getLecture: (id: string) => req<LectureDetail>(`/lectures/${id}`),
+  askLecture: (id: string, payload: { question: string; page: number; history: { role: 'user' | 'assistant'; content: string }[]; image?: string }) =>
+    req<{ answer: string; model: string }>(`/lectures/${id}/chat`, { method: 'POST', body: JSON.stringify(payload) }),
   updateLecture: (id: string, patch: { title?: string; paper_style?: string; page_count?: number }) =>
     req<Lecture>(`/lectures/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 
@@ -85,6 +88,8 @@ export const api = {
     return req<{ trainer_id: string; title: string; html: string }>('/trainer/simulate', { method: 'POST', body: fd })
   },
   getSimulation: (id: string) => req<{ trainer_id: string; title: string; html: string }>(`/trainer/${id}/simulation`),
+  listSavedTrainers: (lectureId?: string) => req<SavedTrainer[]>(`/trainer/saved${lectureId ? '?lecture_id=' + encodeURIComponent(lectureId) : ''}`),
+  deleteTrainer: (id: string) => req<void>(`/trainer/${id}`, { method: 'DELETE' }),
   analyzeTrainer: (file: File, lectureId?: string, model?: string) => {
     const fd = new FormData()
     fd.append('file', file)
@@ -119,6 +124,9 @@ export const api = {
 
 export const blockFileUrl = (pngPath: string) =>
   `${BASE}/files/blocks/${pngPath.split('/').pop()}`
+
+export const trainerImageUrl = (id: string) => `${BASE}/files/trainers/${id}/image`
+export const notebookPdfUrl = (id: string) => `${BASE}/lectures/${id}/pdf`
 
 export const scanPreviewUrl = (scanId: string) => `${BASE}/files/scans/${scanId}/processed`
 export const scanSourceUrl = (scanId: string) => `${BASE}/files/scans/${scanId}/source`

@@ -84,6 +84,18 @@ class AnnotationCreate(BaseModel):
     points: list[float] = Field(min_length=4, max_length=20000)
 
 
+class ChatTurn(BaseModel):
+    role: Literal['user', 'assistant']
+    content: str = Field(min_length=1, max_length=6000)
+
+
+class LectureChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=3000)
+    page: int = Field(default=0, ge=0, le=199)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=8)
+    image: str | None = Field(default=None, max_length=2500000)
+
+
 class LectureDetail(LectureOut):
     blocks: list[BlockOut] = []
 

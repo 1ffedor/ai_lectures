@@ -35,6 +35,15 @@ export type Block = {
 
 export type LectureDetail = Lecture & { blocks: Block[] }
 
+export type SavedTrainer = {
+  trainer_id: string
+  lecture_id: string | null
+  title: string
+  source: string
+  created_at: string
+  image_available: boolean
+}
+
 export type SyncAction = 'add' | 'update' | 'replace' | 'attach' | 'keep'
 
 export type PlanNew = {

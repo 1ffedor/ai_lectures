@@ -6,8 +6,10 @@ import type { Block } from '../lib/types'
 import { blockFileUrl } from '../lib/api'
 import { PaperBackground, PAGE_W, PAGE_H } from './PaperBackground'
 
-export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser'
-export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser'>; color: string; width: number; points: number[] }
+export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region'
+export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region'>; color: string; width: number; points: number[] }
+export type ChatRegion = { page: number; image: string }
+type RegionDraft = { page: number; start: [number, number]; end: [number, number] }
 
 type Props = {
   blocks: Block[]
@@ -25,6 +27,13 @@ type Props = {
   strokeWidth?: number
   onDraw?: (drawing: Drawing) => void
   onErase?: (id: string) => void
+  onRegion?: (region: ChatRegion) => void
+  onRegionError?: (message: string) => void
+}
+
+export function regionBounds(region: RegionDraft) {
+  return { x: Math.min(region.start[0], region.end[0]), y: Math.min(region.start[1], region.end[1]),
+    width: Math.abs(region.end[0] - region.start[0]), height: Math.abs(region.end[1] - region.start[1]) }
 }
 
 function DrawingShape({ drawing, selected = false }: { drawing: Drawing; selected?: boolean }) {
@@ -134,6 +143,8 @@ export function NotebookCanvas({
   strokeWidth = 3,
   onDraw,
   onErase,
+  onRegion,
+  onRegionError,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const sheetRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -141,13 +152,18 @@ export function NotebookCanvas({
   const [availableWidth, setAvailableWidth] = useState(window.innerWidth)
   const draftRef = useRef<Drawing | null>(null)
   const [draft, setDraft] = useState<Drawing | null>(null)
+  const regionRef = useRef<RegionDraft | null>(null)
+  const regionStage = useRef<Konva.Stage | null>(null)
+  const [region, setRegion] = useState<RegionDraft | null>(null)
   const scale = Math.max(.25, Math.min(1, (availableWidth - 32) / PAGE_W)) * zoom
 
   useEffect(() => {
     const measure = () => setAvailableWidth(containerRef.current?.clientWidth || window.innerWidth)
     measure()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (containerRef.current) observer?.observe(containerRef.current)
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [])
 
   useEffect(() => {
@@ -186,6 +202,13 @@ export function NotebookCanvas({
     const p = point(event)
     if (!p) return
     onSelect?.(null)
+    if (tool === 'region') {
+      const next = { page: index, start: p, end: p }
+      regionRef.current = next
+      regionStage.current = event.target.getStage()
+      setRegion(next)
+      return
+    }
     const next = { page: index, tool, color, width: strokeWidth, points: [...p, ...p] }
     draftRef.current = next
     setDraft(next)
@@ -194,6 +217,12 @@ export function NotebookCanvas({
   function moveDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
     const current = draftRef.current
     const p = point(event)
+    if (regionRef.current && p) {
+      const next = { ...regionRef.current, end: p }
+      regionRef.current = next
+      setRegion(next)
+      return
+    }
     if (!current || !p) return
     const points = current.tool === 'pen' ? [...current.points, ...p] : [...current.points.slice(0, 2), ...p]
     const next = { ...current, points }
@@ -201,7 +230,32 @@ export function NotebookCanvas({
     setDraft(next)
   }
 
-  function finishDrawing() {
+  function finishDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
+    const currentRegion = regionRef.current
+    if (currentRegion) {
+      const finalPoint = point(event)
+      const bounds = regionBounds(finalPoint ? { ...currentRegion, end: finalPoint } : currentRegion)
+      const stage = regionStage.current
+      regionRef.current = null
+      regionStage.current = null
+      setRegion(null)
+      if (!stage || bounds.width < 12 || bounds.height < 12) {
+        onRegionError?.('Выделите прямоугольную область немного больше.')
+        return
+      }
+      const overlay = stage.findOne('.chat-selection')
+      try {
+        overlay?.hide()
+        const width = bounds.width * scale
+        const height = bounds.height * scale
+        const image = stage.toDataURL({ x: bounds.x * scale, y: bounds.y * scale, width, height,
+          pixelRatio: Math.min(4, 1500 / Math.max(width, height)), mimeType: 'image/jpeg', quality: 0.87 })
+        onRegion?.({ page: currentRegion.page, image })
+      } catch {
+        onRegionError?.('Не удалось получить изображение. Попробуйте выделить область заново.')
+      } finally { overlay?.show() }
+      return
+    }
     const current = draftRef.current
     if (!current) return
     draftRef.current = null
@@ -252,6 +306,9 @@ export function NotebookCanvas({
                     ))}
                     {draft?.page === index && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
                   </Group>
+                </Layer>
+                <Layer name="chat-selection" listening={false}>
+                  {region?.page === index && <Rect {...regionBounds(region)} stroke="#2a63f6" strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} fill="rgba(42,99,246,0.12)" />}
                 </Layer>
               </Stage>
             </div>
