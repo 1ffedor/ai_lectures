@@ -10,6 +10,7 @@ from app.config import get_settings
 from app.db.base import get_db
 from app.models import Trainer, TrainerAttempt
 from app.services.trainer import DeepSeekTrainer
+from app.services.trainer_prompt import build_document
 from app.services.scan import decode_image
 from app.services.simulation import generate_simulation
 
@@ -58,10 +59,18 @@ def _trainer_or_404(db: Session, trainer_id: str) -> Trainer:
     return t
 
 
+@router.get("/api/trainer/models")
+def trainer_models():
+    """Selectable trainer models (configured via TRAINER_MODELS / TRAINER_MODEL)."""
+    s = get_settings()
+    return {"models": s.trainer_model_options, "default": s.trainer_model_options[0], "tokenwave": bool(s.tokenwave_api_key)}
+
+
 @router.post("/api/trainer/analyze")
 def trainer_analyze(
     file: UploadFile = File(...),
     lecture_id: str | None = Form(default=None),
+    model: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ):
     """Photo -> topic + clarifying questions."""
@@ -72,7 +81,7 @@ def trainer_analyze(
     except ValueError:
         raise HTTPException(status_code=400, detail="Некорректное изображение")
 
-    analysis, source = DeepSeekTrainer(settings).analyze(data)
+    analysis, source = DeepSeekTrainer(settings).analyze(data, model=settings.resolve_trainer_model(model))
 
     rel = f"trainer/{hashlib.sha1(data).hexdigest()[:16]}.png"
     path = Path(settings.storage_dir) / rel
@@ -102,7 +111,7 @@ def trainer_analyze(
 
 @router.post("/api/trainer/{trainer_id}/answer")
 def trainer_answer(trainer_id: str, payload: dict, db: Session = Depends(get_db)):
-    """Answers -> generated JSON trainer config."""
+    """Answers -> generated live web app (html/css/js)."""
     t = _trainer_or_404(db, trainer_id)
     settings = get_settings()
     path = Path(settings.storage_dir) / t.image_path
@@ -110,13 +119,21 @@ def trainer_answer(trainer_id: str, payload: dict, db: Session = Depends(get_db)
     answers = payload.get("answers") or {}
     if not isinstance(answers, dict):
         answers = {}
-    cfg, source = DeepSeekTrainer(settings).generate(image, answers)
+    cfg, source = DeepSeekTrainer(settings).generate(
+        image, answers, model=settings.resolve_trainer_model(payload.get("model"))
+    )
     t.config = cfg
     t.source = source
     t.status = "ready"
     db.commit()
     db.refresh(t)
-    return {"trainer_id": t.id, "status": t.status, "config": t.config, "source": t.source}
+    return {
+        "trainer_id": t.id,
+        "status": t.status,
+        "app": t.config,
+        "document": build_document(t.config),
+        "source": t.source,
+    }
 
 
 @router.get("/api/trainer/{trainer_id}")
@@ -128,7 +145,8 @@ def trainer_get(trainer_id: str, db: Session = Depends(get_db)):
         "topic": t.topic,
         "summary": t.summary,
         "questions": t.questions,
-        "config": t.config,
+        "app": t.config,
+        "document": build_document(t.config) if t.config else "",
         "source": t.source,
     }
 

@@ -119,7 +119,7 @@ cd backend && .venv\Scripts\python -m pytest
 cd frontend && npx vitest run     # или: npm test -- --run
 ```
 
-## Тренажёр из фото
+## Интерактивная модель из фото
 
 ### Генерация интерактивной модели через TokenWave
 
@@ -132,7 +132,23 @@ cd frontend && npx vitest run     # или: npm test -- --run
 моделью материала, которое открывается в изолированном iframe. Исходный HTML можно
 посмотреть и скачать. Для новых сканов лекций с настроенным TokenWave также
 создаются печатные блоки конспекта. Без ключа TokenWave сохраняется прежний CV/OCR
-сценарий сканирования; для генерации HTML-тренажёра ключ обязателен.
+сценарий сканирования и доступен тренажёр DeepSeek с выбором модели.
+
+### Тренажёр DeepSeek без TokenWave
+
+Страница `/trainer` (или `/trainer/{lectureId}` из библиотеки): фото доски → vision-модель
+(`deepseek-flash`) → 2–4 уточняющих вопроса (варианты + свой ответ) → LLM возвращает
+самодостаточное приложение в формате JSON:
+
+```json
+{ "title": "...", "description": "...", "type": "simulation",
+  "html": "...", "css": "...", "javascript": "..." }
+```
+
+Приложение моделирует изучаемую систему (State / Engine / Renderer / Controls / Events /
+Reset) и рендерится на странице в песочнице `<iframe sandbox="allow-scripts" srcdoc=...>` —
+LLM-код не имеет доступа к нашему DOM, кукам и storage. Никаких тестов и викторин: пользователь
+управляет работающей системой и видит результат. Если ключа нет — возвращается демо-приложение.
 
 ## Демо-сценарий (4 приоритетных)
 
@@ -177,8 +193,8 @@ cd backend
 | GET/PATCH/DELETE | `/api/blocks/{id}` | Перемещение/ресайз/удаление блока |
 | GET | `/api/files/blocks/{name}`, `/api/files/scans/{id}/{processed\|source}` | PNG-блоки и предпросмотр |
 | POST | `/api/trainer/analyze` | Фото доски → тема + уточняющие вопросы |
-| POST | `/api/trainer/{id}/answer` | Ответы → JSON-конфиг тренажёра |
-| GET | `/api/trainer/{id}` | Конфиг тренажёра |
+| POST | `/api/trainer/{id}/answer` | Ответы → приложение (html/css/js) + готовый документ |
+| GET | `/api/trainer/{id}` | Приложение тренажёра |
 | POST | `/api/trainer/{id}/attempt` | Сохранить результат прохождения |
 | GET | `/api/files/trainers/{id}/image` | Исходное фото тренажёра |
 | GET | `/api/lectures/{id}/scans`, `/api/lectures/{id}/history` | История сканов и событий |

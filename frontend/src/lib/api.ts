@@ -7,7 +7,7 @@ import type {
   ScanPreviewResponse,
   TrainerAnalyzeResponse,
   TrainerAnswerResponse,
-  TrainerConfig,
+  TrainerApp,
 } from './types'
 
 const BASE = '/api'
@@ -84,19 +84,22 @@ export const api = {
     return req<{ trainer_id: string; title: string; html: string }>('/trainer/simulate', { method: 'POST', body: fd })
   },
   getSimulation: (id: string) => req<{ trainer_id: string; title: string; html: string }>(`/trainer/${id}/simulation`),
-  analyzeTrainer: (file: File, lectureId?: string) => {
+  analyzeTrainer: (file: File, lectureId?: string, model?: string) => {
     const fd = new FormData()
     fd.append('file', file)
     if (lectureId) fd.append('lecture_id', lectureId)
+    if (model) fd.append('model', model)
     return req<TrainerAnalyzeResponse>('/trainer/analyze', { method: 'POST', body: fd })
   },
-  answerTrainer: (trainerId: string, answers: Record<string, string>) =>
+  answerTrainer: (trainerId: string, answers: Record<string, string>, model?: string) =>
     req<TrainerAnswerResponse>(`/trainer/${trainerId}/answer`, {
       method: 'POST',
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ answers, model }),
     }),
+  trainerModels: () =>
+    req<{ models: string[]; default: string; tokenwave?: boolean }>('/trainer/models'),
   getTrainer: (trainerId: string) =>
-    req<{ trainer_id: string; status: string; config: TrainerConfig; topic: string }>(
+    req<{ trainer_id: string; status: string; app: TrainerApp; document: string; topic: string }>(
       `/trainer/${trainerId}`,
     ),
   saveAttempt: (trainerId: string, score: number, total: number) =>

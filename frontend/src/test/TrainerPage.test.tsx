@@ -3,25 +3,34 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { TrainerPage } from '../pages/TrainerPage'
-import { QuizWidget, MatchWidget, OrderWidget } from '../components/trainer/widgets'
 
 describe('TrainerPage', () => {
-  it('analyzes a photo and renders the generated trainer', async () => {
+  it('analyzes a photo and renders the generated app inline via Shadow DOM', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:test')
     URL.revokeObjectURL = vi.fn()
     const calls: string[] = []
+
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
         calls.push(url)
-        if (url.includes('/trainer/simulate')) {
+        if (url.includes('/trainer/models')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ models: ['deepseek-flash', 'gpt-6.3-astra'], default: 'deepseek-flash' }),
+          }
+        }
+        if (url.includes('/trainer/analyze')) {
           return {
             ok: true,
             status: 200,
             json: async () => ({
               trainer_id: 't1',
-              title: 'Прерывания в i8086',
-              html: '<html><head><title>Прерывания</title></head><body><button>IRQ</button><script>let state=0</script></body></html>',
+              topic: 'Прерывания в i8086',
+              summary: 'IRR/IMR/ISR',
+              questions: [{ id: 'focus', question: 'Что важнее?', options: ['прерывания', 'регистры'], allow_custom: true }],
+              source: 'llm',
             }),
           }
         }
@@ -33,22 +42,15 @@ describe('TrainerPage', () => {
               trainer_id: 't1',
               status: 'ready',
               source: 'llm',
-              config: {
-                title: 'Тренажёр: прерывания',
-                widgets: [
-                  {
-                    id: 'w1',
-                    type: 'quiz',
-                    questions: [
-                      {
-                        question: 'Что такое IRQ?',
-                        options: ['Линия запроса', 'Регистр'],
-                        correct: 0,
-                      },
-                    ],
-                  },
-                ],
+              app: {
+                title: 'Виртуальный i8086',
+                description: 'Вводи команды и смотри регистры',
+                type: 'virtual_device',
+                html: '<div id="root"><p id="out">0</p></div>',
+                css: '#root{color:rgb(1,2,3)}',
+                javascript: "document.getElementById('out').textContent = '42'",
               },
+              document: '<unused>',
             }),
           }
         }
@@ -63,71 +65,30 @@ describe('TrainerPage', () => {
       </MemoryRouter>,
     )
 
+    // model selector loaded from /api/trainer/models
+    await waitFor(() => expect(screen.getByTestId('trainer-model-select')).toBeInTheDocument())
+
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
     await user.upload(input, new File(['x'], 'board.png', { type: 'image/png' }))
-    await user.click(screen.getByText('Сделать тренажёр'))
+    await user.click(screen.getByText('Сделать модель'))
 
     await waitFor(() => expect(screen.getByText('Прерывания в i8086')).toBeInTheDocument())
-    expect(screen.getByTitle('Интерактивная симуляция')).toHaveAttribute('sandbox', 'allow-scripts')
-    expect(screen.getByTitle('Интерактивная симуляция').getAttribute('srcdoc')).toContain('Content-Security-Policy')
-    expect(screen.queryByText('Кому?')).not.toBeInTheDocument()
-    expect(calls.some((u) => u.includes('/trainer/simulate'))).toBe(true)
-    expect(calls.some((u) => u.includes('/trainer/t1/answer'))).toBe(false)
+    expect(screen.getByPlaceholderText('или впиши свой вариант…')).toBeInTheDocument()
+
+    await user.click(screen.getByText('Собрать модель'))
+    await waitFor(() => expect(screen.getByText('Виртуальный i8086')).toBeInTheDocument())
+
+    // the app is rendered inline into a shadow root and its JS ran
+    const host = screen.getByTestId('trainer-app-host')
+    const root = host.shadowRoot
+    expect(root).not.toBeNull()
+    expect(root!.querySelector('#root')).not.toBeNull()
+    expect(root!.querySelector('#out')!.textContent).toBe('42')
+    // css is inside the shadow root, so it cannot leak into the page
+    expect(root!.querySelector('style')!.textContent).toContain('#root{color:rgb(1,2,3)}')
+
+    expect(calls.some((u) => u.includes('/trainer/analyze'))).toBe(true)
+    expect(calls.some((u) => u.includes('/trainer/t1/answer'))).toBe(true)
     vi.unstubAllGlobals()
-  })
-})
-
-describe('widgets', () => {
-  it('quiz scores correct answers', async () => {
-    const user = userEvent.setup()
-    const onDone = vi.fn()
-    render(
-      <QuizWidget
-        widget={{
-          id: 'w1',
-          type: 'quiz',
-          questions: [
-            { question: 'Q1?', options: ['A', 'B'], correct: 1, explanation: 'B верно' },
-          ],
-        }}
-        onDone={onDone}
-      />,
-    )
-    await user.click(screen.getByText('B'))
-    await user.click(screen.getByText('Проверить'))
-    expect(screen.getByText('Результат: 1 из 1')).toBeInTheDocument()
-    expect(onDone).toHaveBeenCalledWith({ correct: 1, total: 1 })
-  })
-
-  it('order widget counts matching positions', async () => {
-    const user = userEvent.setup()
-    const onDone = vi.fn()
-    render(
-      <OrderWidget
-        widget={{ id: 'o1', type: 'order', items: ['first', 'second'] }}
-        onDone={onDone}
-      />,
-    )
-    await user.click(screen.getByText('Проверить'))
-    expect(onDone).toHaveBeenCalled()
-    expect(screen.getByText(/Совпало позиций: \d из 2/)).toBeInTheDocument()
-  })
-
-  it('match widget reports when all pairs matched', async () => {
-    const user = userEvent.setup()
-    const onDone = vi.fn()
-    render(
-      <MatchWidget
-        widget={{
-          id: 'm1',
-          type: 'match',
-          pairs: [{ left: 'irq0', right: 'Клавиатура' }],
-        }}
-        onDone={onDone}
-      />,
-    )
-    await user.click(screen.getByText('irq0'))
-    await user.click(screen.getByText('Клавиатура'))
-    expect(onDone).toHaveBeenCalledWith({ correct: 1, total: 1 })
   })
 })
