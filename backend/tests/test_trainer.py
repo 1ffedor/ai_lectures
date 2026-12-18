@@ -236,3 +236,45 @@ def test_llm_reply_is_logged(tmp_path):
         assert second["source"] == "fallback"
     finally:
         s.storage_dir = old
+
+
+def test_generate_uses_long_timeout(monkeypatch):
+    """The app generation request must not use the short analysis timeout."""
+    from app.config import get_settings
+    from app.services import trainer as trainer_mod
+
+    s = get_settings()
+    monkeypatch.setattr(s, "deepseek_api_key", "sk-test")
+    monkeypatch.setattr(s, "deepseek_timeout", 60.0)
+    monkeypatch.setattr(s, "trainer_generate_timeout", 420.0)
+
+    captured: dict = {}
+
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"title":"T","type":"simulation",'
+                            '"html":"<div/>","css":"","javascript":"1"}'
+                        }
+                    }
+                ]
+            }
+
+    class FakeClient:
+        def post(self, url, headers=None, json=None, **kwargs):
+            captured["timeout"] = kwargs.get("timeout")
+            return FakeResp()
+
+    monkeypatch.setattr(trainer_mod.httpx, "Client", lambda *a, **k: FakeClient())
+
+    t = trainer_mod.DeepSeekTrainer(s)
+    app, source = t.generate(b"\x89PNG", {"focus": "прерывания"})
+    assert source == "llm"
+    assert app["title"] == "T"
+    assert captured["timeout"] == 420.0
