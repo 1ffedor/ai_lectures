@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Vision-capable model used by the interactive trainer (falls back to
     # deepseek_model when empty).
     trainer_model: str = "deepseek-flash"
+    # Generation of a full HTML/CSS/JS app is slow: give it its own timeout.
+    trainer_generate_timeout: float = 420.0
 
     ocr_provider: str = ""
     ocr_api_key: str = ""

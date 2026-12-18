@@ -36,7 +36,13 @@ class DeepSeekTrainer:
     def model(self) -> str:
         return self.settings.trainer_model or self.settings.deepseek_model
 
-    def _ask(self, system_prompt: str, image: bytes, user_text: str = "") -> str | None:
+    def _ask(
+        self,
+        system_prompt: str,
+        image: bytes,
+        user_text: str = "",
+        timeout: float | None = None,
+    ) -> str | None:
         if not self.settings.deepseek_api_key:
             return None
         content: list[dict] = []
@@ -55,6 +61,7 @@ class DeepSeekTrainer:
                     ],
                     "temperature": 0.2,
                 },
+                timeout=timeout if timeout is not None else self.settings.deepseek_timeout,
             )
             r.raise_for_status()
             body = r.json()
@@ -78,6 +85,7 @@ class DeepSeekTrainer:
             GENERATE_PROMPT,
             image,
             user_text=f"Ответы пользователя на уточняющие вопросы:\n{answers_text}",
+            timeout=self.settings.trainer_generate_timeout,
         )
         data = parse_json(raw) if raw else None
         if data is None:
