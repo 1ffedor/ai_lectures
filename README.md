@@ -208,10 +208,40 @@ cd backend
 | GET | `/api/files/trainers/{id}/image` | Исходное фото тренажёра |
 | GET | `/api/lectures/{id}/scans`, `/api/lectures/{id}/history` | История сканов и событий |
 
+## Деплой и HTTPS (Caddy)
+
+В `docker-compose.yml` есть сервис `caddy` (профиль `https`), который терминирует
+TLS и проксирует на `frontend` (nginx внутри docker-сети). Сертификат Let's Encrypt
+Caddy получает и продлевает сам.
+
+1. Домен: A/AAAA-запись должна указывать на IP сервера; открыты порты **80** (ACME) и **443**.
+2. Пропишите на сервере в корневом `.env` (не коммитится):
+
+   ```
+   DOMAIN=boardsync.example.com
+   ACME_EMAIL=you@example.com
+   ```
+
+   Те же значения можно положить в GitHub Secrets `DOMAIN` / `ACME_EMAIL` — deploy
+   подставит их в `.env` на сервере.
+3. Запуск:
+
+   ```bash
+   docker compose --profile https up -d --build
+   ```
+
+Приложение откроется по `https://boardsync.example.com`. Порт frontend nginx
+привязан только к `127.0.0.1` (`FRONTEND_PORT`, по умолчанию 8080) — для отладки;
+наружу торчит только Caddy. Без домена/dev-деплой профиль `https` не включает:
+остаётся обычный HTTP на `127.0.0.1`.
+
+Проверка: `curl https://boardsync.example.com/health` → `200`.
+
 ## Ограничения MVP
 
 - Камера в браузере: на `localhost` работает `getUserMedia`; на телефоне по сети нужен
-  HTTPS. На демо (ПК) основное — загрузка файла.
+  HTTPS. На демо (ПК) основное — загрузка файла. При деплое через Caddy (HTTPS)
+  камера работает и на телефоне.
 - DeepSeek `deepseek-chat` не видит изображения: смысл блоков передаётся через
   OCR-описания. Опциональный `OCR_PROVIDER=deepseek` пробует отправить изображение
   модели, поддерживающей vision; при отказе возвращается к заглушке.

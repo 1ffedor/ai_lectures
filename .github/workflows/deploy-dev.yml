@@ -39,7 +39,9 @@ jobs:
           git fetch origin dev
           git reset --hard origin/dev
           export COMPOSE_PROJECT_NAME=boardsync-dev
-          export HTTP_PORT='$DEV_HTTP_PORT'
+          export FRONTEND_PORT='$DEV_HTTP_PORT'
+          # Dev runs the same compose file without the https profile: no Caddy,
+          # no ACME, just the loopback plain-HTTP port above.
           docker compose up -d --build --remove-orphans
           docker image prune -f
           docker compose ps
