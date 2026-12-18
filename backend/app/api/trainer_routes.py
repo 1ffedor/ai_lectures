@@ -3,7 +3,7 @@ from pathlib import Path
 import cv2
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -49,7 +49,9 @@ def trainer_simulation(trainer_id: str, db: Session = Depends(get_db)):
     trainer = _trainer_or_404(db, trainer_id)
     if not trainer.config.get('html'):
         raise HTTPException(status_code=404, detail='Симуляция не найдена')
-    return {'trainer_id': trainer.id, **trainer.config}
+    # Older DeepSeek apps store the markup, CSS and JavaScript separately.
+    html = build_document(trainer.config) if trainer.config.get('javascript') else trainer.config['html']
+    return {'trainer_id': trainer.id, 'title': trainer.config.get('title') or trainer.topic, 'html': html}
 
 
 def _trainer_or_404(db: Session, trainer_id: str) -> Trainer:
@@ -64,6 +66,20 @@ def trainer_models():
     """Selectable trainer models (configured via TRAINER_MODELS / TRAINER_MODEL)."""
     s = get_settings()
     return {"models": s.trainer_model_options, "default": s.trainer_model_options[0], "tokenwave": bool(s.tokenwave_api_key)}
+
+
+@router.get('/api/trainer/saved')
+def saved_trainers(lecture_id: str | None = None, db: Session = Depends(get_db)):
+    """List completed runnable applications without sending their full source code."""
+    query = db.query(Trainer).filter_by(status='ready')
+    if lecture_id is not None:
+        query = query.filter_by(lecture_id=lecture_id)
+    trainers = query.order_by(Trainer.created_at.desc(), Trainer.id.desc()).all()
+    return [
+        {'trainer_id': t.id, 'lecture_id': t.lecture_id, 'title': t.config.get('title') or t.topic,
+         'source': t.source, 'created_at': t.created_at.isoformat(), 'image_available': bool(t.image_path)}
+        for t in trainers if t.config and t.config.get('html')
+    ]
 
 
 @router.post("/api/trainer/analyze")
@@ -151,6 +167,15 @@ def trainer_get(trainer_id: str, db: Session = Depends(get_db)):
     }
 
 
+@router.delete('/api/trainer/{trainer_id}', status_code=204)
+def delete_trainer(trainer_id: str, db: Session = Depends(get_db)):
+    trainer = _trainer_or_404(db, trainer_id)
+    db.query(TrainerAttempt).filter_by(trainer_id=trainer_id).delete(synchronize_session=False)
+    db.delete(trainer)
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.post("/api/trainer/{trainer_id}/attempt")
 def trainer_attempt(trainer_id: str, payload: dict, db: Session = Depends(get_db)):
     t = _trainer_or_404(db, trainer_id)
@@ -171,4 +196,4 @@ def trainer_image(trainer_id: str, db: Session = Depends(get_db)):
     p = Path(get_settings().storage_dir) / t.image_path
     if not p.is_file():
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(p, media_type="image/png")
+    return FileResponse(p, media_type='image/jpeg' if p.suffix.lower() in ('.jpg', '.jpeg') else 'image/png')

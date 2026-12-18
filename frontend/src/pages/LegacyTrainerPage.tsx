@@ -133,6 +133,7 @@ export function LegacyTrainerPage() {
           </p>
 
           <div className="mb-4 flex flex-wrap items-center gap-2">
+            <Link to={lectureId ? `/lectures/${lectureId}/trainers` : '/trainers'} className="rounded-xl border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">Сохранённые тренажёры</Link>
             <button
               onClick={() => inputRef.current?.click()}
               className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm hover:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"

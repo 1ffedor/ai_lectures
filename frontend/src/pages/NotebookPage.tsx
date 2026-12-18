@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api } from '../lib/api'
+import { api, notebookPdfUrl } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
-import { NotebookCanvas, type Drawing, type DrawTool } from '../components/NotebookCanvas'
+import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion } from '../components/NotebookCanvas'
+import { LectureChat } from '../components/LectureChat'
 
 const PAPERS = [
   { id: 'blank', label: 'Белая' },
@@ -31,6 +32,8 @@ export function NotebookPage() {
   const [color, setColor] = useState('#1a1a1f')
   const [strokeWidth, setStrokeWidth] = useState(3)
   const [notice, setNotice] = useState('')
+  const [chatOpen, setChatOpen] = useState(false)
+  const [chatRegion, setChatRegion] = useState<ChatRegion | null>(null)
 
   async function load() {
     if (!lectureId) return
@@ -187,7 +190,7 @@ export function NotebookPage() {
   // keyboard shortcuts: Delete removes the selected block, Escape deselects
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setSelectedId(null)
+      if (e.key === 'Escape') { setSelectedId(null); setTool((old) => old === 'region' ? 'select' : old) }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         const target = e.target as HTMLElement
         if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return
@@ -261,6 +264,11 @@ export function NotebookPage() {
             Отменить сканирование
           </button>
           <button onClick={deduplicate} disabled={saving} className="rounded-lg border border-neutral-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-neutral-700">Убрать повторы</button>
+          <Link to={`/lectures/${lecture.id}/trainers`} className="rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700">Тренажёры</Link>
+          <a href={notebookPdfUrl(lecture.id)} download={`${lecture.title}.pdf`} aria-disabled={saving}
+            onClick={(event) => { if (saving) event.preventDefault() }} className={`rounded-lg border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 ${saving ? 'opacity-50' : ''}`}>Скачать PDF</a>
+          <button onClick={() => { setChatOpen((open) => !open); if (chatOpen && tool === 'region') setTool('select') }} aria-expanded={chatOpen}
+            className="rounded-lg border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">AI-чат</button>
           <Link
             to={`/lectures/${lecture.id}/scan`}
             className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500"
@@ -284,7 +292,8 @@ export function NotebookPage() {
       {error && <p role="alert" className="bg-red-50 px-3 py-1 text-xs text-red-600">{error}</p>}
       {notice && <p role="status" className="bg-indigo-50 px-3 py-1 text-xs text-indigo-700 dark:bg-neutral-800 dark:text-indigo-300">{notice}</p>}
 
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="min-h-0 min-w-0 flex-1">
         <NotebookCanvas
           blocks={lecture.blocks}
           paperStyle={lecture.paper_style}
@@ -301,7 +310,13 @@ export function NotebookPage() {
           strokeWidth={strokeWidth}
           onDraw={saveDrawing}
           onErase={eraseDrawing}
+          onRegion={(region) => { setChatRegion(region); setChatOpen(true); setTool('select'); setError('') }}
+          onRegionError={setError}
         />
+        </div>
+        <LectureChat key={lecture.id} lectureId={lecture.id} page={page} region={chatRegion} selecting={tool === 'region'} visible={chatOpen}
+          onSelectRegion={() => { setTool('region'); setSelectedId(null); setError('') }}
+          onClearRegion={() => setChatRegion(null)} onClose={() => { setChatOpen(false); setTool((old) => old === 'region' ? 'select' : old) }} />
       </div>
 
       <footer className="flex items-center justify-center gap-3 bg-white/80 px-3 py-2 text-xs shadow backdrop-blur dark:bg-neutral-900/80">

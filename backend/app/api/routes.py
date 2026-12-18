@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from urllib.parse import quote
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -13,11 +14,14 @@ from app.schemas import (
     DisciplineOut,
     DisciplineUpdate,
     LectureCreate,
+    LectureChatRequest,
     LectureDetail,
     LectureOut,
     LectureUpdate,
     ScanInfo,
 )
+from app.services.lecture_chat import answer_lecture
+from app.services.notebook_pdf import export_notebook
 
 router = APIRouter()
 
@@ -124,6 +128,32 @@ def get_lecture(lecture_id: str, db: Session = Depends(get_db)):
     data = LectureOut.model_validate(lec).model_dump()
     data["blocks"] = [BlockOut.model_validate(b).model_dump() for b in blocks]
     return data
+
+
+@router.post('/api/lectures/{lecture_id}/chat')
+def lecture_chat(lecture_id: str, payload: LectureChatRequest, db: Session = Depends(get_db)):
+    lecture = _get_or_404(db, Lecture, lecture_id)
+    if payload.page >= lecture.page_count:
+        raise HTTPException(status_code=400, detail='Лист не найден')
+    blocks = db.query(Block).filter_by(lecture_id=lecture_id).order_by(Block.z_index).all()
+    try:
+        return {'answer': answer_lecture(get_settings(), lecture.title, blocks, payload), 'model': 'deepseek-flash'}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get('/api/lectures/{lecture_id}/pdf')
+def lecture_pdf(lecture_id: str, db: Session = Depends(get_db)):
+    lecture = _get_or_404(db, Lecture, lecture_id)
+    blocks = db.query(Block).filter_by(lecture_id=lecture_id).order_by(Block.page, Block.z_index).all()
+    document = export_notebook(get_settings(), lecture, blocks)
+    filename = quote(lecture.title + '.pdf', safe='')
+    return Response(content=document, media_type='application/pdf', headers={
+        'Content-Disposition': f"attachment; filename=notebook.pdf; filename*=UTF-8''{filename}",
+        'Cache-Control': 'no-store',
+    })
 
 
 @router.patch("/api/lectures/{lecture_id}", response_model=LectureOut)

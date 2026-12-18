@@ -76,6 +76,7 @@ export function SimulationTrainerPage() {
       <h1 className="mt-5 mb-3 text-2xl sm:text-3xl">Интерактивная лаборатория из фото</h1>
       <p className="mb-6 text-sm text-neutral-500">Загрузи фото доски и запусти работающую модель изучаемой темы.</p>
       <div className="mb-4 flex flex-wrap gap-2">
+        <Link to={lectureId ? `/lectures/${lectureId}/trainers` : '/trainers'} className="rounded-xl border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">Сохранённые тренажёры</Link>
         <button disabled={loading} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">
           {file ? 'Выбрать другое фото' : 'Выбрать фото'}
         </button>
@@ -94,6 +95,7 @@ export function SimulationTrainerPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">{simulation.title}</h2>
           <div className="flex flex-wrap gap-2">
+            <span className="self-center text-xs text-neutral-500">Сохранён в библиотеке</span>
             <button onClick={() => setReset((n) => n + 1)} className="rounded-lg border px-3 py-2 text-sm">Сбросить</button>
             <button onClick={() => setShowCode(!showCode)} className="rounded-lg border px-3 py-2 text-sm">{showCode ? 'Скрыть код' : 'Исходный код'}</button>
             <button onClick={download} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white">Скачать HTML</button>

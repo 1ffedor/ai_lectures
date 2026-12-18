@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { Discipline, Lecture } from '../lib/types'
 
+type DeleteTarget = { kind: 'lecture'; item: Lecture } | { kind: 'discipline'; item: Discipline }
+
 export function LibraryPage() {
   const [disciplines, setDisciplines] = useState<Discipline[]>([])
   const [lectures, setLectures] = useState<Record<string, Lecture[]>>({})
@@ -12,6 +14,8 @@ export function LibraryPage() {
   const [lectureDiscipline, setLectureDiscipline] = useState<string | null>(null)
   const [lectureTitle, setLectureTitle] = useState('')
   const [creatingLecture, setCreatingLecture] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   async function refresh() {
     try {
@@ -64,6 +68,27 @@ export function LibraryPage() {
     }
   }
 
+  async function confirmDelete() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    try {
+      if (deleteTarget.kind === 'discipline') {
+        const { id } = deleteTarget.item
+        await api.deleteDiscipline(id)
+        setDisciplines((prev) => prev.filter((d) => d.id !== id))
+        setLectures((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== id)))
+        if (lectureDiscipline === id) setLectureDiscipline(null)
+      } else {
+        const { id, discipline_id } = deleteTarget.item
+        await api.deleteLecture(id)
+        setLectures((prev) => ({ ...prev, [discipline_id]: (prev[discipline_id] ?? []).filter((lec) => lec.id !== id) }))
+      }
+      setDeleteTarget(null)
+      setError('')
+    } catch (e) { setError((e as Error).message) }
+    finally { setDeleting(false) }
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10 animate-fade-up">
       <section className="hero-panel mb-8 rounded-[24px] px-6 py-9 sm:px-10 sm:py-12">
@@ -104,8 +129,9 @@ export function LibraryPage() {
             key={d.id}
             className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900 sm:p-6"
           >
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">{d.title}</h2>
+              <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => openLectureForm(d)}
@@ -114,6 +140,11 @@ export function LibraryPage() {
               >
                 + лекция
               </button>
+              <button type="button" disabled={creatingLecture} onClick={() => { setError(''); setDeleteTarget({ kind: 'discipline', item: d }) }}
+                aria-label={`Удалить дисциплину ${d.title}`} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300">
+                Удалить дисциплину
+              </button>
+              </div>
             </div>
             {lectureDiscipline === d.id && (
               <form onSubmit={(e) => addLecture(e, d)} className="mb-3 flex flex-wrap items-center gap-2">
@@ -161,6 +192,11 @@ export function LibraryPage() {
                     >
                       Тренажёр
                     </Link>
+                    <Link to={`/lectures/${lec.id}/trainers`} className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700">Сохранённые</Link>
+                    <button type="button" onClick={() => { setError(''); setDeleteTarget({ kind: 'lecture', item: lec }) }} aria-label={`Удалить лекцию ${lec.title}`}
+                      className="rounded-lg border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-300">
+                      Удалить
+                    </button>
                   </div>
                 </li>
               ))}
@@ -174,6 +210,19 @@ export function LibraryPage() {
           <p className="text-sm text-neutral-500">Пока пусто — создай первую дисциплину.</p>
         )}
       </div>
+      {deleteTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+        <section role="dialog" aria-modal="true" aria-labelledby="delete-lecture-title" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-neutral-900">
+          <h2 id="delete-lecture-title" className="mb-2 text-lg font-semibold">{deleteTarget.kind === 'discipline' ? 'Удалить дисциплину?' : 'Удалить лекцию?'}</h2>
+          <p className="mb-5 text-sm text-neutral-500">{deleteTarget.kind === 'discipline'
+            ? `«${deleteTarget.item.title}» и все её лекции и конспекты будут удалены из библиотеки.`
+            : `«${deleteTarget.item.title}» и её конспект будут удалены из библиотеки.`}</p>
+          {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button autoFocus disabled={deleting} onClick={() => setDeleteTarget(null)} className="rounded-lg border border-neutral-200 px-4 py-2 text-sm">Отмена</button>
+            <button disabled={deleting} onClick={confirmDelete} className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white disabled:opacity-50">{deleting ? 'Удаляю…' : deleteTarget.kind === 'discipline' ? 'Удалить дисциплину' : 'Удалить лекцию'}</button>
+          </div>
+        </section>
+      </div>}
     </div>
   )
 }
