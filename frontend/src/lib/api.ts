@@ -10,6 +10,7 @@ import type {
   TrainerApp,
   SavedTrainer,
   SimulationState,
+  ScheduleImportResult,
 } from './types'
 
 const BASE = '/api'
@@ -114,6 +115,26 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ score, total }),
     }),
+
+  // Schedule
+  importScheduleFromUrl: (url: string, createSubjects = true) =>
+    req<ScheduleImportResult>('/schedule/import', {
+      method: 'POST',
+      body: JSON.stringify({ url, create_subjects: createSubjects }),
+    }),
+  importScheduleFromText: (text: string, createSubjects = true) =>
+    req<ScheduleImportResult>('/schedule/import', {
+      method: 'POST',
+      body: JSON.stringify({ text, create_subjects: createSubjects }),
+    }),
+  importScheduleFile: (file: File, createSubjects = true) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<ScheduleImportResult>('/schedule/upload?create_subjects=' + createSubjects, {
+      method: 'POST',
+      body: fd,
+    })
+  },
 
   // Blocks
   createAnnotation: (lectureId: string, annotation: { page: number; tool: string; color: string; width: number; points: number[] }) =>

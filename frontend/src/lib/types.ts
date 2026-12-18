@@ -16,6 +16,22 @@ export type Lecture = {
   updated_at?: string
 }
 
+export type ScheduleEntry = {
+  title: string
+  starts_at: string
+  ends_at: string
+  location: string
+  description: string
+  subject: string
+}
+
+export type ScheduleImportResult = {
+  entries: ScheduleEntry[]
+  subjects: string[]
+  created: Discipline[]
+  existing: Discipline[]
+}
+
 export type Block = {
   id: string
   lecture_id: string

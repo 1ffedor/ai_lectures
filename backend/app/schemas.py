@@ -100,6 +100,20 @@ class LectureDetail(LectureOut):
     blocks: list[BlockOut] = []
 
 
+class ScheduleImportRequest(BaseModel):
+    url: str | None = None
+    text: str | None = None
+    filename: str = "schedule.csv"
+    create_subjects: bool = True
+
+
+class ScheduleImportResult(BaseModel):
+    entries: list[dict] = []
+    subjects: list[str] = []
+    created: list[DisciplineOut] = []
+    existing: list[DisciplineOut] = []
+
+
 class ScanInfo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
