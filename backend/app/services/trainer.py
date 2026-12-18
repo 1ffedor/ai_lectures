@@ -42,8 +42,9 @@ class DeepSeekTrainer:
         image: bytes,
         user_text: str = "",
         timeout: float | None = None,
+        model: str | None = None,
     ) -> str | None:
-        if not self.settings.deepseek_api_key:
+        if not self.settings.trainer_effective_key:
             return None
         content: list[dict] = []
         if user_text:
@@ -51,10 +52,10 @@ class DeepSeekTrainer:
         content.append(_image_part(image))
         try:
             r = self._client.post(
-                f"{self.settings.deepseek_base_url.rstrip('/')}/chat/completions",
-                headers={"Authorization": f"Bearer {self.settings.deepseek_api_key}"},
+                f"{self.settings.trainer_effective_base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.settings.trainer_effective_key}"},
                 json={
-                    "model": self.model,
+                    "model": model or self.model,
                     "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": content},
@@ -70,8 +71,8 @@ class DeepSeekTrainer:
             log_llm_reply(self.settings, "error", raw=None, parsed=None, source="error", error=str(exc))
             return None
 
-    def analyze(self, image: bytes) -> tuple[dict, str]:
-        raw = self._ask(ANALYZE_PROMPT, image)
+    def analyze(self, image: bytes, model: str | None = None) -> tuple[dict, str]:
+        raw = self._ask(ANALYZE_PROMPT, image, model=model)
         data = parse_json(raw) if raw else None
         if data is None:
             log_llm_reply(self.settings, "analyze", raw=raw, parsed=None, source="fallback")
@@ -79,13 +80,14 @@ class DeepSeekTrainer:
         log_llm_reply(self.settings, "analyze", raw=raw, parsed=data, source="llm")
         return normalise_analysis(data), "llm"
 
-    def generate(self, image: bytes, answers: dict) -> tuple[dict, str]:
+    def generate(self, image: bytes, answers: dict, model: str | None = None) -> tuple[dict, str]:
         answers_text = "\n".join(f"- {k}: {v}" for k, v in answers.items()) or "нет ответов"
         raw = self._ask(
             GENERATE_PROMPT,
             image,
             user_text=f"Ответы пользователя на уточняющие вопросы:\n{answers_text}",
             timeout=self.settings.trainer_generate_timeout,
+            model=model,
         )
         data = parse_json(raw) if raw else None
         if data is None:
