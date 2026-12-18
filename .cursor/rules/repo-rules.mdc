@@ -15,6 +15,9 @@ alwaysApply: true
   `docs`, `test`, `refactor`).
 - Мерж только через Pull Request (`gh pr create`), в описании — `Closes #<issue>`,
   что сделано и как проверено.
+- Завершённую задачу (зелёные тесты) агент **сам мержит в `main`**
+  (`gh pr merge <N> --merge --delete-branch`), если пользователь не просил иначе;
+  не оставлять готовый PR висеть открытым.
 - Одна ветка = одна задача. Conventional Commits, subject в императиве.
 
 ## Тесты (обязательно)
