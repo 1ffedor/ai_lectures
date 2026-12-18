@@ -135,3 +135,34 @@ describe('widgets', () => {
     expect(onDone).toHaveBeenCalledWith({ correct: 1, total: 1 })
   })
 })
+
+import { DiagramWidget } from '../components/trainer/widgets'
+
+describe('DiagramWidget', () => {
+  it('renders nodes, edges and shows details on click', async () => {
+    const user = userEvent.setup()
+    render(
+      <DiagramWidget
+        widget={{
+          id: 'd1',
+          type: 'diagram',
+          title: 'Обработка прерываний',
+          nodes: [
+            { id: 'irr', label: 'IRR', detail: 'Регистр запросов', group: 'controller' },
+            { id: 'cpu', label: 'МП i8086', detail: 'IF=1', group: 'cpu' },
+          ],
+          edges: [{ from: 'irr', to: 'cpu', label: 'INT' }],
+        }}
+      />,
+    )
+    expect(screen.getByTestId('diagram-widget')).toBeInTheDocument()
+    expect(screen.getByText('IRR')).toBeInTheDocument()
+    expect(screen.getByText('МП i8086')).toBeInTheDocument()
+    expect(screen.getByText('INT')).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('diagram-node-irr'))
+    // detail panel appears in addition to the label inside the node
+    expect(screen.getAllByText('Регистр запросов').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('IF=1')).toBeInTheDocument()
+  })
+})

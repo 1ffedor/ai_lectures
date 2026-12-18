@@ -11,6 +11,7 @@ import {
   MatchWidget,
   OrderWidget,
   QuizWidget,
+  DiagramWidget,
   type WidgetResult,
 } from '../components/trainer/widgets'
 
@@ -170,6 +171,14 @@ export function TrainerPage() {
                       </button>
                     ))}
                   </div>
+                  {q.allow_custom && (
+                    <input
+                      value={answers[q.id] && !q.options.includes(answers[q.id]) ? answers[q.id] : ''}
+                      onChange={(e) => answer(q.id, e.target.value)}
+                      placeholder="или впиши свой вариант…"
+                      className="mt-2 w-full max-w-sm rounded-lg border border-neutral-200 px-3 py-1.5 text-sm outline-none focus:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
+                    />
+                  )}
                 </fieldset>
               ))}
               <button
@@ -207,6 +216,8 @@ export function TrainerPage() {
 
           {config.widgets.map((w) => {
             switch (w.type) {
+              case 'diagram':
+                return <DiagramWidget key={w.id} widget={w} />
               case 'quiz':
                 return (
                   <QuizWidget key={w.id} widget={w} onDone={(r) => onWidgetDone(w.id, r)} />
