@@ -53,6 +53,12 @@ export function LibraryPage() {
           <h1 className="text-2xl font-semibold tracking-tight">BoardSync AI</h1>
           <p className="text-sm text-neutral-500">Преподаватель пишет. Ты слушаешь.</p>
         </div>
+        <Link
+          to="/trainer"
+          className="rounded-xl border border-neutral-200 px-3 py-1.5 text-xs hover:border-indigo-400 dark:border-neutral-700"
+        >
+          Тренажёр из фото
+        </Link>
       </header>
 
       <form onSubmit={addDiscipline} className="mb-6 flex gap-2">
@@ -106,6 +112,12 @@ export function LibraryPage() {
                       className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700"
                     >
                       Тетрадь
+                    </Link>
+                    <Link
+                      to={`/trainer/${lec.id}`}
+                      className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700"
+                    >
+                      Тренажёр
                     </Link>
                   </div>
                 </li>

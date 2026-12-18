@@ -32,7 +32,11 @@
    **автосохранение** изменений на сервере.
 7. **История и отмена** — лог `SyncEvent`, откат последней версии (все события одного
    применения сгруппированы по версии).
-8. **Повторное сканирование** — кнопка «Сканировать ещё» из тетради.
+8. **Повторное сканирование** — кнопка «Сканить ещё» из тетради.
+9. **Тренажёр из фото** — загрузи фото доски → vision-модель определяет тему и
+   задаёт 2–4 уточняющих вопроса → возвращает JSON-конфиг интерактивного тренажёра.
+   На странице рендерятся виджеты (викторина, сопоставление, порядок, карточки),
+   есть проверка ответов и счёт.
 
 ## Стек
 
@@ -84,6 +88,7 @@ npm run dev        # http://localhost:5173 (проксирует /api на backe
 | `DEEPSEEK_API_KEY` | Ключ DeepSeek API (семантический diff). Если пуст — работает fallback. |
 | `DEEPSEEK_BASE_URL` | По умолчанию `https://api.deepseek.com`. |
 | `DEEPSEEK_MODEL` | По умолчанию `deepseek-chat`. |
+| `TRAINER_MODEL` | Vision-модель для тренажёра (по умолчанию `deepseek-flash`). Пусто — берётся `DEEPSEEK_MODEL`. |
 | `OCR_PROVIDER` | `mathpix` или пусто (заглушка). Локальные OCR-модели не используются. |
 | `OCR_API_KEY`, `OCR_APP_ID` | Ключи выбранного облачного OCR. |
 | `DATABASE_URL` | По умолчанию `sqlite:///./data/boardsync.db`. |
@@ -115,6 +120,13 @@ cd backend && .venv\Scripts\python -m pytest
 # frontend
 cd frontend && npx vitest run     # или: npm test -- --run
 ```
+
+## Тренажёр из фото
+
+Страница `/trainer` (или `/trainer/{lectureId}` из библиотеки): фото доски → vision-модель
+(`deepseek-flash`) → 2–4 уточняющих вопроса → JSON-конфиг тренажёра → рендер виджетов
+`quiz` / `match` / `order` / `cards` на странице. Формат задаёт сервер: LLM выбирает тип и
+заполняет контент, фронт только рендерит. Если ключа нет — возвращается демо-тренажёр.
 
 ## Демо-сценарий (4 приоритетных)
 
@@ -158,6 +170,11 @@ cd backend
 | POST | `/api/lectures/{id}/undo` | Откатить последнее применение версии |
 | GET/PATCH/DELETE | `/api/blocks/{id}` | Перемещение/ресайз/удаление блока |
 | GET | `/api/files/blocks/{name}`, `/api/files/scans/{id}/{processed\|source}` | PNG-блоки и предпросмотр |
+| POST | `/api/trainer/analyze` | Фото доски → тема + уточняющие вопросы |
+| POST | `/api/trainer/{id}/answer` | Ответы → JSON-конфиг тренажёра |
+| GET | `/api/trainer/{id}` | Конфиг тренажёра |
+| POST | `/api/trainer/{id}/attempt` | Сохранить результат прохождения |
+| GET | `/api/files/trainers/{id}/image` | Исходное фото тренажёра |
 | GET | `/api/lectures/{id}/scans`, `/api/lectures/{id}/history` | История сканов и событий |
 
 ## Ограничения MVP

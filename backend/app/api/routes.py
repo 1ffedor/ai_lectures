@@ -30,6 +30,7 @@ def health() -> dict:
         "ai": {
             "deepseek_configured": bool(settings.deepseek_api_key),
             "model": settings.deepseek_model,
+            "trainer_model": settings.trainer_model or settings.deepseek_model,
             "ocr_provider": settings.ocr_provider or "none",
         },
     }

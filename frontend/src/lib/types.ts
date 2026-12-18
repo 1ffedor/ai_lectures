@@ -61,6 +61,51 @@ export type PlanItem = {
   new?: PlanNew
 }
 
+export type TrainerQuestion = {
+  id: string
+  question: string
+  options: string[]
+}
+
+export type QuizQuestion = {
+  question: string
+  options: string[]
+  correct: number
+  explanation?: string
+}
+
+export type QuizWidget = { id: string; type: 'quiz'; questions: QuizQuestion[] }
+export type MatchWidget = {
+  id: string
+  type: 'match'
+  instruction?: string
+  pairs: { left: string; right: string }[]
+}
+export type OrderWidget = { id: string; type: 'order'; instruction?: string; items: string[] }
+export type CardsWidget = {
+  id: string
+  type: 'cards'
+  cards: { front: string; back: string }[]
+}
+export type TrainerWidget = QuizWidget | MatchWidget | OrderWidget | CardsWidget
+
+export type TrainerConfig = { title: string; widgets: TrainerWidget[] }
+
+export type TrainerAnalyzeResponse = {
+  trainer_id: string
+  topic: string
+  summary: string
+  questions: TrainerQuestion[]
+  source: string
+}
+
+export type TrainerAnswerResponse = {
+  trainer_id: string
+  status: string
+  config: TrainerConfig
+  source: string
+}
+
 export type ScanPreviewResponse = {
   scan_id: string
   plan: PlanItem[]

@@ -5,6 +5,9 @@ import type {
   LectureDetail,
   PlanItem,
   ScanPreviewResponse,
+  TrainerAnalyzeResponse,
+  TrainerAnswerResponse,
+  TrainerConfig,
 } from './types'
 
 const BASE = '/api'
@@ -71,6 +74,28 @@ export const api = {
   undo: (lectureId: string) =>
     req<{ reverted: number; page_count?: number; blocks: Block[] }>(`/lectures/${lectureId}/undo`, {
       method: 'POST',
+    }),
+
+  // Trainer
+  analyzeTrainer: (file: File, lectureId?: string) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (lectureId) fd.append('lecture_id', lectureId)
+    return req<TrainerAnalyzeResponse>('/trainer/analyze', { method: 'POST', body: fd })
+  },
+  answerTrainer: (trainerId: string, answers: Record<string, string>) =>
+    req<TrainerAnswerResponse>(`/trainer/${trainerId}/answer`, {
+      method: 'POST',
+      body: JSON.stringify({ answers }),
+    }),
+  getTrainer: (trainerId: string) =>
+    req<{ trainer_id: string; status: string; config: TrainerConfig; topic: string }>(
+      `/trainer/${trainerId}`,
+    ),
+  saveAttempt: (trainerId: string, score: number, total: number) =>
+    req<{ id: string; score: number; total: number }>(`/trainer/${trainerId}/attempt`, {
+      method: 'POST',
+      body: JSON.stringify({ score, total }),
     }),
 
   // Blocks

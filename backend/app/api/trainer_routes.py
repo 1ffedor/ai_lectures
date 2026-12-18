@@ -1,0 +1,119 @@
+import hashlib
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db.base import get_db
+from app.models import Trainer, TrainerAttempt
+from app.services.trainer import DeepSeekTrainer
+from app.services.scan import decode_image
+
+router = APIRouter()
+
+
+def _trainer_or_404(db: Session, trainer_id: str) -> Trainer:
+    t = db.get(Trainer, trainer_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="Trainer not found")
+    return t
+
+
+@router.post("/api/trainer/analyze")
+async def trainer_analyze(
+    file: UploadFile = File(...),
+    lecture_id: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+):
+    """Photo -> topic + clarifying questions."""
+    settings = get_settings()
+    data = await file.read()
+    try:
+        decode_image(data)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Некорректное изображение")
+
+    analysis, source = DeepSeekTrainer(settings).analyze(data)
+
+    rel = f"trainer/{hashlib.sha1(data).hexdigest()[:16]}.png"
+    path = Path(settings.storage_dir) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+    t = Trainer(
+        lecture_id=lecture_id,
+        image_path=rel,
+        status="draft",
+        topic=analysis["topic"],
+        summary=analysis["summary"],
+        questions=analysis["questions"],
+        source=source,
+    )
+    db.add(t)
+    db.commit()
+    db.refresh(t)
+    return {
+        "trainer_id": t.id,
+        "topic": t.topic,
+        "summary": t.summary,
+        "questions": t.questions,
+        "source": t.source,
+    }
+
+
+@router.post("/api/trainer/{trainer_id}/answer")
+def trainer_answer(trainer_id: str, payload: dict, db: Session = Depends(get_db)):
+    """Answers -> generated JSON trainer config."""
+    t = _trainer_or_404(db, trainer_id)
+    settings = get_settings()
+    path = Path(settings.storage_dir) / t.image_path
+    image = path.read_bytes() if path.is_file() else b""
+    answers = payload.get("answers") or {}
+    if not isinstance(answers, dict):
+        answers = {}
+    cfg, source = DeepSeekTrainer(settings).generate(image, answers)
+    t.config = cfg
+    t.source = source
+    t.status = "ready"
+    db.commit()
+    db.refresh(t)
+    return {"trainer_id": t.id, "status": t.status, "config": t.config, "source": t.source}
+
+
+@router.get("/api/trainer/{trainer_id}")
+def trainer_get(trainer_id: str, db: Session = Depends(get_db)):
+    t = _trainer_or_404(db, trainer_id)
+    return {
+        "trainer_id": t.id,
+        "status": t.status,
+        "topic": t.topic,
+        "summary": t.summary,
+        "questions": t.questions,
+        "config": t.config,
+        "source": t.source,
+    }
+
+
+@router.post("/api/trainer/{trainer_id}/attempt")
+def trainer_attempt(trainer_id: str, payload: dict, db: Session = Depends(get_db)):
+    t = _trainer_or_404(db, trainer_id)
+    attempt = TrainerAttempt(
+        trainer_id=t.id,
+        score=int(payload.get("score") or 0),
+        total=int(payload.get("total") or 0),
+    )
+    db.add(attempt)
+    db.commit()
+    db.refresh(attempt)
+    return {"id": attempt.id, "score": attempt.score, "total": attempt.total}
+
+
+@router.get("/api/files/trainers/{trainer_id}/image")
+def trainer_image(trainer_id: str, db: Session = Depends(get_db)):
+    t = _trainer_or_404(db, trainer_id)
+    p = Path(get_settings().storage_dir) / t.image_path
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(p, media_type="image/png")

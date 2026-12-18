@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { LibraryPage } from './pages/LibraryPage'
 import { ScanPage } from './pages/ScanPage'
 import { NotebookPage } from './pages/NotebookPage'
+import { TrainerPage } from './pages/TrainerPage'
 
 function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
@@ -28,6 +29,8 @@ export default function App() {
         <Route path="/" element={<LibraryPage />} />
         <Route path="/lectures/:lectureId/scan" element={<ScanPage />} />
         <Route path="/lectures/:lectureId/notebook" element={<NotebookPage />} />
+        <Route path="/trainer" element={<TrainerPage />} />
+        <Route path="/trainer/:lectureId" element={<TrainerPage />} />
         <Route path="/lectures/:lectureId" element={<NotebookPage />} />
       </Routes>
     </BrowserRouter>
