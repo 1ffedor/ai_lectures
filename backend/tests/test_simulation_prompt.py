@@ -1,15 +1,20 @@
 from app.services import simulation
 
 
-def test_prompt_prioritises_board_fidelity():
+def test_prompt_reproduces_board_layout_without_overlap():
     p = simulation.SYSTEM_PROMPT
-    # Must reproduce the board's layout, blocks, arrows, tables and labels.
-    assert 'ВЕРНОСТЬ ДОСКЕ' in p
-    assert 'схему' in p and 'подписи' in p
-    # Not a generic quiz/lesson or full-blown lab.
+    # Reproduce the board's elements and their relative placement.
+    assert 'ВОСПРОИЗВЕСТИ' in p
+    assert 'ОБЩЕЕ РАСПОЛОЖЕНИЕ' in p
+    assert 'подписи' in p and 'стрелк' in p
+    # Clean readable layout: no overlapping / no absolute pile-up.
+    assert 'НЕ ПЕРЕКРЫВАЮТ' in p
+    assert 'не перекрывается' in p
+    assert 'flexbox' in p and 'grid' in p
+    # Light clean UI, not a green chalkboard.
+    assert 'зелёную доску' in p
+    # Live model, not a quiz or generic lab.
     assert 'викторин' in p
-    assert 'учебную лабораторию' in p
-    # Interactive state actually changes.
     assert 'состояние' in p
 
 
