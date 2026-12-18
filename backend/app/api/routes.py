@@ -5,12 +5,13 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.base import get_db
-from app.models import Block, Discipline, Lecture, Scan, SyncEvent
+from app.models import Block, Discipline, Lecture, Scan, SyncEvent, Trainer
 from app.schemas import (
     AnnotationCreate,
     BlockOut,
     BlockUpdate,
     DisciplineCreate,
+    TrainerBlockCreate,
     DisciplineOut,
     DisciplineUpdate,
     LectureCreate,
@@ -189,6 +190,56 @@ def create_annotation(lecture_id: str, payload: AnnotationCreate, db: Session = 
     block = Block(lecture_id=lecture_id, page=payload.page, x=0, y=0, w=0, h=0,
                   z_index=(existing.z_index + 1 if existing else 1), png_path='', block_type='annotation',
                   meta={'tool': payload.tool, 'color': payload.color, 'width': payload.width, 'points': points})
+    db.add(block)
+    db.commit()
+    db.refresh(block)
+    return block
+
+
+@router.post('/api/lectures/{lecture_id}/trainer-blocks', response_model=BlockOut, status_code=201)
+def create_trainer_block(lecture_id: str, payload: TrainerBlockCreate, db: Session = Depends(get_db)):
+    """Attach a trainer widget to a rectangular board region (idro-style).
+
+    Either an existing trainer_id or a cropped region image is passed; when only the
+    image is given a generating trainer is created from it so the widget is live.
+    """
+    lecture = _get_or_404(db, Lecture, lecture_id)
+    if payload.page >= lecture.page_count:
+        raise HTTPException(status_code=400, detail='Лист не найден')
+    if payload.x + payload.w > 794 + 1 or payload.y + payload.h > 1123 + 1:
+        raise HTTPException(status_code=400, detail='Координаты тренажёра вне листа')
+    trainer: Trainer | None = None
+    if payload.trainer_id:
+        trainer = db.get(Trainer, payload.trainer_id)
+        if trainer is None:
+            raise HTTPException(status_code=404, detail='Тренажёр не найден')
+    elif payload.image:
+        import base64
+        from pathlib import Path
+        import hashlib
+        from app.config import get_settings
+
+        raw = payload.image.split(',', 1)[-1]
+        try:
+            data = base64.b64decode(raw)
+        except Exception:
+            raise HTTPException(status_code=400, detail='Некорректное изображение фрагмента')
+        rel = f'trainer/{hashlib.sha1(data).hexdigest()[:16]}.jpg'
+        path = Path(get_settings().storage_dir) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        trainer = Trainer(lecture_id=lecture_id, image_path=rel, status='draft',
+                          topic=payload.title or 'Тренажёр по фрагменту', summary='',
+                          questions=[], config={}, source='region')
+        db.add(trainer)
+        db.flush()
+    existing = db.query(Block).filter_by(lecture_id=lecture_id).order_by(Block.z_index.desc()).first()
+    block = Block(
+        lecture_id=lecture_id, page=payload.page, x=payload.x, y=payload.y, w=payload.w, h=payload.h,
+        z_index=(existing.z_index + 1 if existing else 1), png_path='', block_type='trainer',
+        ocr_text='', semantic=payload.title or (trainer.topic if trainer else 'Тренажёр'),
+        meta={'trainer_id': trainer.id if trainer else None, 'kind': payload.kind, 'title': payload.title},
+    )
     db.add(block)
     db.commit()
     db.refresh(block)

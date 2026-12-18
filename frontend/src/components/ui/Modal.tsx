@@ -15,6 +15,12 @@ type Props = {
 export function Modal({ open, title, children, onClose, footer }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
+  // Keep the latest onClose without re-running the focus setup on every parent render
+  // (otherwise typing in a controlled input inside the modal loses focus).
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     if (!open) return
@@ -34,7 +40,7 @@ export function Modal({ open, title, children, onClose, footer }: Props) {
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (event.key !== 'Tab') return
@@ -59,7 +65,7 @@ export function Modal({ open, title, children, onClose, footer }: Props) {
       document.removeEventListener('keydown', onKey)
       previousFocus.current?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 

@@ -7,9 +7,11 @@ import { blockFileUrl } from '../lib/api'
 import { PaperBackground, PAGE_W, PAGE_H } from './PaperBackground'
 
 export type ViewStyle = 'handwriting' | 'text' | 'mixed'
-export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region'
-export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region'>; color: string; width: number; points: number[] }
+export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region' | 'trainer'
+export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region' | 'trainer'>; color: string; width: number; points: number[] }
 export type ChatRegion = { page: number; image: string }
+export type SelectedRegion = { page: number; x: number; y: number; w: number; h: number }
+export type ZoomMode = 'fit' | 'width' | '100'
 type RegionDraft = { page: number; start: [number, number]; end: [number, number] }
 
 type Props = {
@@ -21,8 +23,11 @@ type Props = {
   zoom: number
   viewStyle?: ViewStyle
   selectedId?: string | null
+  selectedIds?: string[]
   onSelect?: (id: string | null) => void
+  onMultiSelect?: (ids: string[]) => void
   onMoveBlock?: (id: string, x: number, y: number) => void
+  onMoveBlocks?: (moves: { id: string; x: number; y: number }[]) => void
   onResizeBlock?: (id: string, w: number, h: number) => void
   tool?: DrawTool
   color?: string
@@ -31,6 +36,10 @@ type Props = {
   onErase?: (id: string) => void
   onRegion?: (region: ChatRegion) => void
   onRegionError?: (message: string) => void
+  onTrainerRegion?: (region: SelectedRegion) => void
+  onOpenTrainer?: (trainerId: string) => void
+  zoomMode?: ZoomMode | null
+  onWheelZoom?: (direction: 1 | -1) => void
 }
 
 export function regionBounds(region: RegionDraft) {
@@ -230,6 +239,76 @@ function BlockNode({
   )
 }
 
+function TrainerBlockNode({
+  block,
+  selected,
+  onSelect,
+  onMove,
+  onResize,
+  onOpen,
+}: {
+  block: Block
+  selected: boolean
+  onSelect?: (id: string | null) => void
+  onMove?: (id: string, x: number, y: number) => void
+  onResize?: (id: string, w: number, h: number) => void
+  onOpen?: (trainerId: string) => void
+}) {
+  const groupRef = useRef<Konva.Group>(null)
+  const trRef = useRef<Konva.Transformer>(null)
+  const trainerId = typeof block.meta.trainer_id === 'string' ? block.meta.trainer_id : ''
+  const title = typeof block.meta.title === 'string' && block.meta.title ? block.meta.title : (block.semantic || 'Тренажёр')
+  const kind = typeof block.meta.kind === 'string' ? block.meta.kind : 'test'
+
+  useEffect(() => {
+    if (!trRef.current) return
+    trRef.current.nodes(selected && groupRef.current ? [groupRef.current] : [])
+    trRef.current.getLayer()?.batchDraw()
+  }, [selected])
+
+  return (
+    <>
+      <Group
+        ref={groupRef}
+        x={block.x}
+        y={block.y}
+        draggable={Boolean(onMove)}
+        onClick={() => onSelect?.(block.id)}
+        onTap={() => onSelect?.(block.id)}
+        onDblClick={() => trainerId && onOpen?.(trainerId)}
+        onDblTap={() => trainerId && onOpen?.(trainerId)}
+        onDragEnd={(e) => onMove?.(block.id, Math.round(e.target.x()), Math.round(e.target.y()))}
+        onTransformEnd={(e) => {
+          const node = e.target
+          const sx = node.scaleX()
+          const sy = node.scaleY()
+          node.scaleX(1)
+          node.scaleY(1)
+          onResize?.(block.id, Math.max(40, Math.round(block.w * sx)), Math.max(40, Math.round(block.h * sy)))
+        }}
+      >
+        <Rect name="trainer-widget" width={block.w} height={block.h} fill="#eef3ff" stroke={selected ? '#2a63f6' : '#93aef5'} strokeWidth={selected ? 2 : 1.5} cornerRadius={8} dash={selected ? undefined : [6, 4]} />
+        <Rect x={8} y={8} width={Math.min(120, Math.max(60, block.w - 16))} height={20} fill="#2a63f6" cornerRadius={10} />
+        <KonvaText text="Тренажёр" x={14} y={12} fontSize={11} fontStyle="bold" fill="#ffffff" />
+        <KonvaText text={title} x={10} y={36} width={Math.max(8, block.w - 20)} height={Math.max(8, block.h - 44)} fontSize={Math.max(13, Math.min(20, Math.round(block.h * 0.18)))}
+          fontFamily="Golos Text, Segoe UI, sans-serif" fill="#1a1a1f" wrap="word" ellipsis />
+        <KonvaText text={kind === 'simulation' ? 'Интерактивная модель · двойной клик' : kind === 'scheme' ? 'Схема · двойной клик' : 'Тест · двойной клик'}
+          x={10} y={Math.max(30, block.h - 20)} width={Math.max(8, block.w - 20)} fontSize={10} fill="#475569" ellipsis />
+      </Group>
+      {selected && (
+        <Transformer
+          ref={trRef}
+          rotateEnabled={false}
+          borderStroke="#2a63f6"
+          borderDash={[4, 3]}
+          anchorSize={7}
+          boundBoxFunc={(oldBox, newBox) => (newBox.width < 40 || newBox.height < 40 ? oldBox : newBox)}
+        />
+      )}
+    </>
+  )
+}
+
 export function NotebookCanvas({
   blocks,
   paperStyle,
@@ -239,7 +318,9 @@ export function NotebookCanvas({
   zoom,
   viewStyle = 'handwriting',
   selectedId,
+  selectedIds,
   onSelect,
+  onMultiSelect,
   onMoveBlock,
   onResizeBlock,
   tool = 'select',
@@ -249,6 +330,10 @@ export function NotebookCanvas({
   onErase,
   onRegion,
   onRegionError,
+  onTrainerRegion,
+  onOpenTrainer,
+  zoomMode = null,
+  onWheelZoom,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const sheetRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -259,7 +344,31 @@ export function NotebookCanvas({
   const regionRef = useRef<RegionDraft | null>(null)
   const regionStage = useRef<Konva.Stage | null>(null)
   const [region, setRegion] = useState<RegionDraft | null>(null)
-  const scale = Math.max(.25, Math.min(1, (availableWidth - 32) / PAGE_W)) * zoom
+  const [marquee, setMarquee] = useState<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
+  const marqueeRef = useRef<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
+
+  // Zoom is expressed relative to the "fit width" base: at zoom=1 the sheet fits the
+  // viewport width; "100%" means one sheet pixel per CSS pixel; "fit" also fits height.
+  // Kept as pure functions of the (integer) zoom state so scale never accumulates float error.
+  const scaleBase = zoomMode === 'fit'
+    ? Math.max(0.25, Math.min((availableWidth - 32) / PAGE_W, (window.innerHeight - 140) / PAGE_H))
+    : zoomMode === '100' ? 1 : Math.max(0.25, Math.min(1, (availableWidth - 32) / PAGE_W))
+  // At zoom=1 the sheet fits the viewport width; "100%" is one sheet pixel per CSS pixel.
+  const scale = zoomMode === 'fit' || zoomMode === '100' ? scaleBase : scaleBase * zoom
+  const selectedSet = new Set(selectedIds ?? (selectedId ? [selectedId] : []))
+
+  // Ctrl/⌘ + wheel (and trackpad pinch) zooms the sheet.
+  useEffect(() => {
+    const node = containerRef.current
+    if (!node) return
+    function onWheel(event: WheelEvent) {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      onWheelZoom?.(event.deltaY < 0 ? 1 : -1)
+    }
+    node.addEventListener('wheel', onWheel, { passive: false })
+    return () => node.removeEventListener('wheel', onWheel)
+  }, [onWheelZoom])
 
   useEffect(() => {
     const measure = () => setAvailableWidth(containerRef.current?.clientWidth || window.innerWidth)
@@ -302,11 +411,21 @@ export function NotebookCanvas({
   }
 
   function startDrawing(event: Konva.KonvaEventObject<PointerEvent>, index: number) {
-    if (tool === 'select' || tool === 'eraser' || event.evt.button > 0) return
+    if (tool === 'eraser' || event.evt.button > 0) return
     const p = point(event)
     if (!p) return
+    if (tool === 'select') {
+      // Empty-canvas drag draws a marquee for multi-selection.
+      const stage = event.target.getStage()
+      if (stage && event.target === stage && onMultiSelect) {
+        const next = { page: index, start: p, end: p }
+        marqueeRef.current = next
+        setMarquee(next)
+      }
+      return
+    }
     onSelect?.(null)
-    if (tool === 'region') {
+    if (tool === 'region' || tool === 'trainer') {
       const next = { page: index, start: p, end: p }
       regionRef.current = next
       regionStage.current = event.target.getStage()
@@ -321,6 +440,12 @@ export function NotebookCanvas({
   function moveDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
     const current = draftRef.current
     const p = point(event)
+    if (marqueeRef.current && p) {
+      const next = { ...marqueeRef.current, end: p }
+      marqueeRef.current = next
+      setMarquee(next)
+      return
+    }
     if (regionRef.current && p) {
       const next = { ...regionRef.current, end: p }
       regionRef.current = next
@@ -335,6 +460,19 @@ export function NotebookCanvas({
   }
 
   function finishDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
+    const currentMarquee = marqueeRef.current
+    if (currentMarquee) {
+      const finalPoint = point(event)
+      const bounds = regionBounds(finalPoint ? { ...currentMarquee, end: finalPoint } : currentMarquee)
+      marqueeRef.current = null
+      setMarquee(null)
+      const hit = blocks
+        .filter((b) => b.page === currentMarquee.page && b.block_type !== 'annotation')
+        .filter((b) => b.x < bounds.x + bounds.width && b.x + b.w > bounds.x && b.y < bounds.y + bounds.height && b.y + b.h > bounds.y)
+        .map((b) => b.id)
+      if (bounds.width > 4 || bounds.height > 4) onMultiSelect?.(hit)
+      return
+    }
     const currentRegion = regionRef.current
     if (currentRegion) {
       const finalPoint = point(event)
@@ -345,6 +483,10 @@ export function NotebookCanvas({
       setRegion(null)
       if (!stage || bounds.width < 12 || bounds.height < 12) {
         onRegionError?.('Выделите прямоугольную область немного больше.')
+        return
+      }
+      if (tool === 'trainer') {
+        onTrainerRegion?.({ page: currentRegion.page, x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.width), h: Math.round(bounds.height) })
         return
       }
       const overlay = stage.findOne('.chat-selection')
@@ -380,8 +522,9 @@ export function NotebookCanvas({
             <div className="mb-2 flex items-center justify-between text-xs text-neutral-500">
               <span>Лист {index + 1}</span><span>A4 · 210 × 297 мм</span>
             </div>
-            <div className="overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/5" style={{ touchAction: tool === 'select' ? 'auto' : 'none', cursor: tool === 'select' ? 'default' : 'crosshair' }}>
+            <div className="overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/5" style={{ touchAction: 'none', cursor: tool === 'select' ? 'default' : 'crosshair' }}>
               <Stage
+                name={`sheet-${index}`}
                 width={PAGE_W * scale}
                 height={PAGE_H * scale}
                 scaleX={scale}
@@ -396,8 +539,12 @@ export function NotebookCanvas({
                 <Layer>
                   <Group>
                     <PaperBackground paperStyle={paperStyle} />
-                    {blocks.filter((b) => b.page === index && b.block_type !== 'annotation').map((b) => (
-                      <BlockNode key={b.id} block={b} selected={selectedId === b.id} viewStyle={viewStyle}
+                    {blocks.filter((b) => b.page === index && b.block_type === 'trainer').map((b) => (
+                      <TrainerBlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
+                        onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} onOpen={onOpenTrainer} />
+                    ))}
+                    {blocks.filter((b) => b.page === index && b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
+                      <BlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
                         onSelect={tool === 'select' ? onSelect : undefined} onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
                     ))}
                     {blocks.filter((b) => b.page === index && b.block_type === 'annotation').map((b) => (
@@ -409,6 +556,7 @@ export function NotebookCanvas({
                       </Group>
                     ))}
                     {draft?.page === index && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
+                    {marquee?.page === index && <Rect {...regionBounds(marquee)} stroke="#2a63f6" strokeWidth={1.5 / scale} fill="rgba(42,99,246,0.10)" listening={false} />}
                   </Group>
                 </Layer>
                 <Layer name="chat-selection" listening={false}>
