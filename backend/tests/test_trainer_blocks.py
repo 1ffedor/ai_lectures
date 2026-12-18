@@ -1,0 +1,77 @@
+def _lecture(client):
+    discipline = client.post('/api/disciplines', json={'title': 'Physics'}).json()
+    lecture = client.post(f"/api/disciplines/{discipline['id']}/lectures", json={'title': 'Dynamics'}).json()
+    return lecture
+
+
+def test_trainer_block_is_created_on_region_and_persists(client):
+    lecture = _lecture(client)
+    path = f"/api/lectures/{lecture['id']}"
+    response = client.post(
+        path + '/trainer-blocks',
+        json={'page': 0, 'x': 100, 'y': 120, 'w': 220, 'h': 140, 'kind': 'test', 'title': 'Законы Ньютона',
+              'image': 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='},
+    )
+    assert response.status_code == 201
+    block = response.json()
+    assert block['block_type'] == 'trainer'
+    assert (block['x'], block['y'], block['w'], block['h']) == (100, 120, 220, 140)
+    assert block['meta']['kind'] == 'test'
+    assert block['meta']['trainer_id']
+
+    stored = client.get(path).json()['blocks']
+    assert stored[0]['id'] == block['id']
+    assert stored[0]['block_type'] == 'trainer'
+
+    # trainer record itself exists and is reachable through the API
+    trainer_id = block['meta']['trainer_id']
+    assert client.get(f'/api/trainer/{trainer_id}').status_code == 200
+
+
+def test_trainer_block_can_attach_existing_trainer_and_be_deleted(client):
+    lecture = _lecture(client)
+    path = f"/api/lectures/{lecture['id']}"
+    discipline = client.post('/api/disciplines', json={'title': 'Physics'}).json()
+    trainer = client.post(
+        '/api/trainer/analyze',
+        files={'file': ('board.jpg', _jpeg(), 'image/jpeg')},
+        data={'lecture_id': lecture['id']},
+    )
+    assert trainer.status_code == 200
+    trainer_id = trainer.json()['trainer_id']
+
+    created = client.post(path + '/trainer-blocks', json={'page': 0, 'x': 5, 'y': 5, 'w': 100, 'h': 80, 'trainer_id': trainer_id})
+    assert created.status_code == 201
+    block = created.json()
+    assert block['meta']['trainer_id'] == trainer_id
+
+    moved = client.patch(f"/api/blocks/{block['id']}", json={'x': 50, 'y': 70, 'w': 150, 'h': 120})
+    assert moved.status_code == 200
+    assert (moved.json()['x'], moved.json()['y'], moved.json()['w'], moved.json()['h']) == (50, 70, 150, 120)
+
+    assert client.delete(f"/api/blocks/{block['id']}").status_code == 204
+    assert client.get(path).json()['blocks'] == []
+
+
+def test_trainer_block_validation(client):
+    lecture = _lecture(client)
+    path = f"/api/lectures/{lecture['id']}"
+    bad_page = client.post(path + '/trainer-blocks', json={'page': 3, 'x': 0, 'y': 0, 'w': 100, 'h': 100})
+    assert bad_page.status_code == 400
+    out_of_sheet = client.post(path + '/trainer-blocks', json={'page': 0, 'x': 700, 'y': 0, 'w': 200, 'h': 100})
+    assert out_of_sheet.status_code == 400
+    too_small = client.post(path + '/trainer-blocks', json={'page': 0, 'x': 0, 'y': 0, 'w': 4, 'h': 4})
+    assert too_small.status_code == 422
+    missing_trainer = client.post(path + '/trainer-blocks', json={'page': 0, 'x': 0, 'y': 0, 'w': 100, 'h': 100, 'trainer_id': 'nope'})
+    assert missing_trainer.status_code == 404
+
+
+def _jpeg() -> bytes:
+    import cv2
+    import numpy as np
+
+    image = np.full((64, 64, 3), 255, dtype='uint8')
+    cv2.rectangle(image, (10, 10), (50, 50), (0, 0, 0), 2)
+    ok, buf = cv2.imencode('.jpg', image)
+    assert ok
+    return buf.tobytes()

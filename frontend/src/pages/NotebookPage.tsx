@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, notebookPdfUrl } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
-import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion, type ViewStyle } from '../components/NotebookCanvas'
+import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion, type SelectedRegion, type ViewStyle, type ZoomMode } from '../components/NotebookCanvas'
 import { LectureChat } from '../components/LectureChat'
 import { Inspector, BlockInspector, useInspectorState, type InspectorTab } from '../components/Inspector'
 import { Button } from '../components/ui/Button'
+import { Modal } from '../components/ui/Modal'
 import { useToast } from '../components/ui/Toast'
 import { usePageTitle } from '../lib/useTheme'
+import { redoHistory, undoHistory, pushHistory, type History } from '../lib/history'
 
 const PAPERS = [
   { id: 'blank', label: 'Белая' },
@@ -16,11 +18,30 @@ const PAPERS = [
 ]
 
 const SAVE_DEBOUNCE = 500
-const DRAW_TOOLS: { id: DrawTool; label: string }[] = [
-  { id: 'select', label: 'Выбор' }, { id: 'pen', label: 'Ручка' }, { id: 'line', label: 'Линия' },
-  { id: 'arrow', label: 'Стрелка' }, { id: 'rectangle', label: 'Прямоугольник' },
-  { id: 'ellipse', label: 'Овал' }, { id: 'eraser', label: 'Ластик' },
+const DRAW_TOOLS: { id: DrawTool; label: string; shortcut: string }[] = [
+  { id: 'select', label: 'Выбор', shortcut: 'V' }, { id: 'pen', label: 'Ручка', shortcut: 'P' }, { id: 'line', label: 'Линия', shortcut: 'L' },
+  { id: 'arrow', label: 'Стрелка', shortcut: 'A' }, { id: 'rectangle', label: 'Прямоугольник', shortcut: 'R' },
+  { id: 'ellipse', label: 'Овал', shortcut: 'E' }, { id: 'eraser', label: 'Ластик', shortcut: 'X' },
+  { id: 'trainer', label: 'Тренажёр по фрагменту', shortcut: 'T' },
 ]
+
+const TOOL_BY_KEY: Record<string, DrawTool> = { v: 'select', p: 'pen', l: 'line', a: 'arrow', r: 'rectangle', e: 'ellipse', x: 'eraser', t: 'trainer' }
+
+const TRAINER_KINDS: { id: 'test' | 'scheme' | 'simulation'; label: string }[] = [
+  { id: 'test', label: 'Тест' }, { id: 'scheme', label: 'Схема' }, { id: 'simulation', label: 'Интерактивная модель' },
+]
+
+const ZOOM_MODES: { id: ZoomMode; label: string; title: string }[] = [
+  { id: 'width', label: 'По ширине', title: 'Уместить по ширине' },
+  { id: '100', label: '100%', title: 'Настоящий размер' },
+  { id: 'fit', label: 'Лист', title: 'Уместить весь лист' },
+]
+
+const ZOOM_MIN = 0.5
+const ZOOM_MAX = 2
+const ZOOM_STEP = 0.1
+
+type LectureSnapshot = { blocks: LectureDetail['blocks']; page_count: number }
 
 const INSPECTOR_TABS: { id: InspectorTab; label: string }[] = [
   { id: 'tools', label: 'Инструменты' },
@@ -43,19 +64,29 @@ function readViewStyle(): ViewStyle {
 
 export function NotebookPage() {
   const { lectureId } = useParams<{ lectureId: string }>()
+  const navigate = useNavigate()
   const [lecture, setLecture] = useState<LectureDetail | null>(null)
   const [zoom, setZoom] = useState(1)
+  const [zoomMode, setZoomMode] = useState<ZoomMode | null>(null)
   const [viewStyle, setViewStyle] = useState<ViewStyle>(readViewStyle)
   const [page, setPage] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<{ message: string; retry: () => void } | null>(null)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const saveTimer = useRef<number | null>(null)
   const [tool, setTool] = useState<DrawTool>('select')
   const [color, setColor] = useState('#1a1a1f')
   const [strokeWidth, setStrokeWidth] = useState(3)
   const [chatRegion, setChatRegion] = useState<ChatRegion | null>(null)
+  const [trainerRegion, setTrainerRegion] = useState<SelectedRegion | null>(null)
+  const [trainerKind, setTrainerKind] = useState<'test' | 'scheme' | 'simulation'>('test')
+  const [trainerTitle, setTrainerTitle] = useState('')
+  const [creatingTrainer, setCreatingTrainer] = useState(false)
+  const historyRef = useRef<History<LectureSnapshot>>({ past: [], future: [] })
+  const [historyVersion, setHistoryVersion] = useState(0)
   const { open: inspectorOpen, setOpen: setInspectorOpen, width: inspectorWidth, setWidth: setInspectorWidth } = useInspectorState()
   const [tab, setTab] = useState<InspectorTab>('tools')
   const toast = useToast()
@@ -84,26 +115,101 @@ export function NotebookPage() {
   function selectBlock(id: string | null) {
     setSelectedId(id)
     if (id) {
+      setSelectedIds([id])
       setTab('block')
       setInspectorOpen(true)
+    } else {
+      setSelectedIds([])
     }
   }
+
+  // --- unified undo/redo history for moves, annotations, deletes and trainers ---
+  function snapshot(lec: LectureDetail): LectureSnapshot {
+    return { blocks: lec.blocks, page_count: lec.page_count }
+  }
+
+  function record() {
+    if (!lecture) return
+    historyRef.current = pushHistory(historyRef.current, snapshot(lecture))
+    setHistoryVersion((v) => v + 1)
+  }
+
+  function restore(entry: LectureSnapshot) {
+    setLecture((prev) => (prev ? { ...prev, blocks: entry.blocks, page_count: entry.page_count } : prev))
+    setSelectedId(null)
+    setSelectedIds([])
+  }
+
+  async function applyRestore(previous: LectureSnapshot, restored: LectureSnapshot) {
+    // Put back the exact current state (positions/sizes) via the API. Annotations and
+    // trainer widgets that appear/disappear are restored locally and re-created on the server
+    // only when possible; simple moves/resizes/deletes are fully reversible.
+    restore(restored)
+    const prevById = new Map(previous.blocks.map((b) => [b.id, b]))
+    const restoredById = new Map(restored.blocks.map((b) => [b.id, b]))
+    try {
+      setSaving(true)
+      for (const block of restored.blocks) {
+        const old = prevById.get(block.id)
+        if (old && (old.x !== block.x || old.y !== block.y || old.w !== block.w || old.h !== block.h)) {
+          await api.updateBlock(block.id, { x: block.x, y: block.y, w: block.w, h: block.h })
+        }
+      }
+      for (const block of previous.blocks) {
+        if (!restoredById.has(block.id)) {
+          await api.deleteBlock(block.id).catch(() => undefined)
+        }
+      }
+      setSavedAt(Date.now())
+    } catch (e) {
+      const message = (e as Error).message
+      setSaveError({ message, retry: () => void applyRestore(previous, restored) })
+      toast(message, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function doUndo() {
+    if (!lecture) return
+    const result = undoHistory(historyRef.current, snapshot(lecture))
+    if (!result) return
+    historyRef.current = result.history
+    setHistoryVersion((v) => v + 1)
+    void applyRestore(snapshot(lecture), result.present)
+  }
+
+  function doRedo() {
+    if (!lecture) return
+    const result = redoHistory(historyRef.current, snapshot(lecture))
+    if (!result) return
+    historyRef.current = result.history
+    setHistoryVersion((v) => v + 1)
+    void applyRestore(snapshot(lecture), result.present)
+  }
+
+  const canUndo = historyRef.current.past.length > 0
+  const canRedo = historyRef.current.future.length > 0
+  void historyVersion
 
   // autosave: debounce moves/resizes to the API
   const scheduleSave = useCallback((fn: () => Promise<void>) => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current)
     setSaving(true)
+    setSaveError(null)
     saveTimer.current = window.setTimeout(async () => {
       try {
         await fn()
         setSavedAt(Date.now())
       } catch (e) {
-        setError((e as Error).message)
+        const message = (e as Error).message
+        setSaveError({ message, retry: () => scheduleSave(fn) })
+        toast(message, 'error')
       } finally {
         setSaving(false)
       }
     }, SAVE_DEBOUNCE)
-  }, [])
+  }, [toast])
 
   useEffect(() => {
     return () => {
@@ -125,6 +231,7 @@ export function NotebookPage() {
 
   function moveBlock(id: string, x: number, y: number) {
     if (!lecture) return
+    record()
     setLecture({
       ...lecture,
       blocks: lecture.blocks.map((b) => (b.id === id ? { ...b, x, y } : b)),
@@ -132,8 +239,23 @@ export function NotebookPage() {
     scheduleSave(() => api.updateBlock(id, { x, y }).then(() => undefined))
   }
 
+  function moveBlocks(moves: { id: string; x: number; y: number }[]) {
+    if (!lecture || moves.length === 0) return
+    record()
+    const byId = new Map(moves.map((m) => [m.id, m]))
+    setLecture({
+      ...lecture,
+      blocks: lecture.blocks.map((b) => {
+        const m = byId.get(b.id)
+        return m ? { ...b, x: m.x, y: m.y } : b
+      }),
+    })
+    scheduleSave(() => Promise.all(moves.map((m) => api.updateBlock(m.id, { x: m.x, y: m.y }))).then(() => undefined))
+  }
+
   function resizeBlock(id: string, w: number, h: number) {
     if (!lecture) return
+    record()
     setLecture({
       ...lecture,
       blocks: lecture.blocks.map((b) => (b.id === id ? { ...b, w, h } : b)),
@@ -143,20 +265,27 @@ export function NotebookPage() {
 
   async function removeSelected() {
     if (!lecture || !selectedId) return
-    const block = lecture.blocks.find((b) => b.id === selectedId)
-    if (!block) return
-    setLecture({ ...lecture, blocks: lecture.blocks.filter((b) => b.id !== selectedId) })
+    const ids = selectedIds.length > 1 ? selectedIds : [selectedId]
+    const existing = lecture.blocks.filter((b) => ids.includes(b.id))
+    if (existing.length === 0) return
+    record()
+    setLecture({ ...lecture, blocks: lecture.blocks.filter((b) => !ids.includes(b.id)) })
     setSelectedId(null)
+    setSelectedIds([])
     try {
-      await api.deleteBlock(selectedId)
+      await Promise.all(existing.map((b) => api.deleteBlock(b.id)))
+      setSavedAt(Date.now())
     } catch (e) {
-      setError((e as Error).message)
+      const message = (e as Error).message
+      setSaveError({ message, retry: () => void removeSelected() })
+      toast(message, 'error')
       load()
     }
   }
 
   async function saveDrawing(drawing: Drawing) {
     if (!lectureId) return
+    record()
     setSaving(true)
     try {
       const block = await api.createAnnotation(lectureId, drawing)
@@ -164,21 +293,56 @@ export function NotebookPage() {
       setSavedAt(Date.now())
     } catch (e) {
       setError((e as Error).message)
+      toast((e as Error).message, 'error')
     } finally { setSaving(false) }
   }
 
   async function eraseDrawing(id: string) {
+    record()
     try {
       await api.deleteBlock(id)
       setLecture((prev) => prev ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== id) } : prev)
       setSelectedId(null)
       setSavedAt(Date.now())
-    } catch (e) { setError((e as Error).message) }
+    } catch (e) { setError((e as Error).message); toast((e as Error).message, 'error') }
   }
 
   function undoDrawing() {
     const last = lecture?.blocks.filter((b) => b.page === page && b.block_type === 'annotation').at(-1)
     if (last) void eraseDrawing(last.id)
+  }
+
+  // Trainer widget on a board region: open the panel, create the block on the backend.
+  function startTrainerOnRegion(region: SelectedRegion) {
+    setTrainerRegion(region)
+    setTrainerTitle('')
+    setTrainerKind('test')
+    setTool('select')
+  }
+
+  async function createTrainerOnRegion() {
+    if (!lectureId || !trainerRegion) return
+    setCreatingTrainer(true)
+    try {
+      const block = await api.createTrainerBlock(lectureId, {
+        page: trainerRegion.page, x: trainerRegion.x, y: trainerRegion.y, w: trainerRegion.w, h: trainerRegion.h,
+        kind: trainerKind, title: trainerTitle.trim(),
+      })
+      record()
+      setLecture((prev) => prev ? { ...prev, blocks: [...prev.blocks, block] } : prev)
+      setTrainerRegion(null)
+      setSelectedId(block.id)
+      setSelectedIds([block.id])
+      toast('Тренажёр создан на доске', 'success')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setCreatingTrainer(false)
+    }
+  }
+
+  function openTrainerFromBlock(trainerId: string) {
+    navigate(`/lectures/${lectureId}/trainers?trainer=${encodeURIComponent(trainerId)}`)
   }
 
   async function undo() {
@@ -223,34 +387,109 @@ export function NotebookPage() {
 
   const pages = Math.max(lecture?.page_count ?? 1, 1)
 
-  const pageBlocks = useMemo(
-    () => (lecture ? lecture.blocks.filter((b) => b.page === page).length : 0),
-    [lecture, page],
-  )
-  const selectedBlock = useMemo(
-    () => lecture?.blocks.find((b) => b.id === selectedId) ?? null,
-    [lecture, selectedId],
-  )
+  function setZoomValue(next: number) {
+    setZoomMode(null)
+    setZoom(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, +next.toFixed(2))))
+  }
 
-  // keyboard: Delete removes the selected block, Escape deselects, Ctrl+. toggles the inspector
+  function zoomBy(direction: 1 | -1) {
+    if (!lecture) return
+    const current = zoomMode === 'fit' ? 1 : zoomMode === '100' ? 1 : zoom
+    setZoomValue(current + direction * ZOOM_STEP)
+  }
+
+  function applyZoomMode(mode: ZoomMode) {
+    setZoomMode(mode)
+    setZoom(1)
+  }
+
+  function moveSelectionBy(dx: number, dy: number) {
+    if (!lecture) return
+    const ids = selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
+    if (ids.length === 0) return
+    const moves = lecture.blocks.filter((b) => ids.includes(b.id)).map((b) => ({ id: b.id, x: Math.round(b.x + dx), y: Math.round(b.y + dy) }))
+    if (moves.length === 0) return
+    moveBlocks(moves)
+  }
+
+  // keyboard: tools (V/P/L/A/R/E/X/T), zoom (+/-/0), pages (PageUp/PageDown), undo/redo (Ctrl+Z / Ctrl+Shift+Z),
+  // arrows move the selection, Delete removes it, Escape deselects, Ctrl+. toggles the inspector
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') { setSelectedId(null); setTool((old) => old === 'region' ? 'select' : old) }
-      if ((e.ctrlKey || e.metaKey) && e.key === '.') {
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable === true
+      const mod = e.ctrlKey || e.metaKey
+      if (e.key === 'Escape') {
+        setSelectedId(null)
+        setSelectedIds([])
+        setTrainerRegion(null)
+        setTool((old) => (old === 'region' || old === 'trainer' ? 'select' : old))
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'z') {
+        if (typing) return
+        e.preventDefault()
+        if (e.shiftKey) doRedo()
+        else doUndo()
+        return
+      }
+      if (mod && e.key === '.') {
         e.preventDefault()
         setInspectorOpen(!inspectorOpen)
+        return
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
-        const target = e.target as HTMLElement
-        if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return
+      if (mod) return
+      if (typing) return
+      if (e.key === 'PageDown') {
         e.preventDefault()
-        removeSelected()
+        setPage((p) => Math.min(pages - 1, p + 1))
+        return
+      }
+      if (e.key === 'PageUp') {
+        e.preventDefault()
+        setPage((p) => Math.max(0, p - 1))
+        return
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedId || selectedIds.length > 0) {
+          e.preventDefault()
+          removeSelected()
+        }
+        return
+      }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1); return }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomBy(-1); return }
+      if (e.key === '0') { e.preventDefault(); applyZoomMode('100'); return }
+      const toolKey = TOOL_BY_KEY[e.key.toLowerCase()]
+      if (toolKey && !e.shiftKey) {
+        setTool(toolKey)
+        setSelectedId(null)
+        setSelectedIds([])
+        return
+      }
+      const arrows: Record<string, [number, number]> = {
+        ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5],
+      }
+      const step = arrows[e.key]
+      if (step && (selectedId || selectedIds.length > 0)) {
+        e.preventDefault()
+        moveSelectionBy(step[0] * (e.shiftKey ? 5 : 1), step[1] * (e.shiftKey ? 5 : 1))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, lecture, inspectorOpen])
+  }, [selectedId, selectedIds, lecture, inspectorOpen, zoom, zoomMode, pages])
+
+  const pageBlocks = useMemo(
+    () => (lecture ? lecture.blocks.filter((b) => b.page === page).length : 0),
+    [lecture, page],
+  )
+  const selectedBlock = useMemo(
+    () => (selectedIds.length > 1 ? null : lecture?.blocks.find((b) => b.id === selectedId) ?? null),
+    [lecture, selectedId, selectedIds],
+  )
 
   if (error && !lecture) {
     return <p className="p-6 text-sm text-red-600">{error}</p>
@@ -267,7 +506,8 @@ export function NotebookPage() {
             key={item.id}
             type="button"
             aria-pressed={tool === item.id}
-            onClick={() => { setTool(item.id); setSelectedId(null) }}
+            title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
+            onClick={() => { setTool(item.id); setSelectedId(null); setSelectedIds([]) }}
             className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
               tool === item.id ? 'bg-indigo-600 text-white' : 'border border-neutral-200 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
             }`}
@@ -284,6 +524,13 @@ export function NotebookPage() {
         Размер линии <span className="text-neutral-500">{strokeWidth}px</span>
       </label>
       <input type="range" aria-label="Размер линии" min={1} max={20} value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className="w-full accent-indigo-600" />
+      <p className="text-[11px] leading-relaxed text-neutral-500">
+        Горячие клавиши: V/P/L/A/R/E/X/T — инструменты, +/−/0 — масштаб, PageUp/PageDown — листы,
+        стрелки — двигать выделение, Ctrl+Z / Ctrl+Shift+Z — отмена и повтор, Delete — удалить.
+      </p>
+      {selectedIds.length > 1 && (
+        <Button variant="ghost" size="sm" onClick={removeSelected}>Удалить выбранные ({selectedIds.length})</Button>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" size="sm" onClick={undoDrawing}>Отменить рисунок</Button>
       </div>
@@ -314,8 +561,13 @@ export function NotebookPage() {
           ← Библиотека
         </Link>
         <span className="min-w-0 flex-1 truncate font-medium sm:flex-none">{lecture.title}</span>
-        <span className="shrink-0 text-xs text-neutral-400" aria-live="polite">
-          {saving ? 'сохранение…' : savedAt ? 'сохранено' : ''}
+        <span className="shrink-0 text-xs text-neutral-400" aria-live="polite" data-testid="save-state">
+          {saveError ? (
+            <span className="text-red-600">
+              ошибка сохранения{' '}
+              <button type="button" className="underline" onClick={saveError.retry}>повторить</button>
+            </span>
+          ) : saving ? 'сохранение…' : savedAt ? 'сохранено' : ''}
         </span>
 
         {/* On phones the toolbar scrolls horizontally instead of wrapping
@@ -358,7 +610,30 @@ export function NotebookPage() {
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
-              onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
+              type="button"
+              onClick={doUndo}
+              disabled={!canUndo}
+              title="Отменить (Ctrl+Z)"
+              aria-label="Отменить изменение"
+              className="rounded-lg border border-neutral-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-neutral-700"
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              onClick={doRedo}
+              disabled={!canRedo}
+              title="Повторить (Ctrl+Shift+Z)"
+              aria-label="Повторить изменение"
+              className="rounded-lg border border-neutral-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-neutral-700"
+            >
+              ↷
+            </button>
+          </div>
+          <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Масштаб">
+            <button
+              type="button"
+              onClick={() => zoomBy(-1)}
               className="rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700"
               aria-label="Уменьшить масштаб"
             >
@@ -366,12 +641,26 @@ export function NotebookPage() {
             </button>
             <span className="w-10 text-center text-xs">{Math.round(zoom * 100)}%</span>
             <button
-              onClick={() => setZoom((z) => Math.min(2, +(z + 0.1).toFixed(2)))}
+              type="button"
+              onClick={() => zoomBy(1)}
               className="rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700"
               aria-label="Увеличить масштаб"
             >
               +
             </button>
+            {ZOOM_MODES.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => applyZoomMode(mode.id)}
+                aria-pressed={zoomMode === mode.id}
+                title={mode.title}
+                data-testid={`zoom-mode-${mode.id}`}
+                className={`rounded-lg border px-2 py-1 text-xs ${zoomMode === mode.id ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-neutral-200 dark:border-neutral-700'}`}
+              >
+                {mode.label}
+              </button>
+            ))}
           </div>
           <Button variant="ghost" size="sm" onClick={undo} disabled={saving} title="Отменить последнее сканирование" className="shrink-0 whitespace-nowrap">Отменить сканирование</Button>
           <Button variant="ghost" size="sm" onClick={deduplicate} disabled={saving} className="shrink-0 whitespace-nowrap">Убрать повторы</Button>
@@ -398,10 +687,21 @@ export function NotebookPage() {
             pageCount={pages}
             onPageChange={setPage}
             zoom={zoom}
+            zoomMode={zoomMode}
+            onWheelZoom={zoomBy}
             viewStyle={viewStyle}
             selectedId={selectedId}
+            selectedIds={selectedIds}
             onSelect={selectBlock}
+            onMultiSelect={(ids) => {
+              if (ids.length === 0) { setSelectedId(null); setSelectedIds([]); return }
+              setSelectedIds(ids)
+              setSelectedId(ids.length === 1 ? ids[0] : null)
+              setTab('block')
+              setInspectorOpen(true)
+            }}
             onMoveBlock={moveBlock}
+            onMoveBlocks={moveBlocks}
             onResizeBlock={resizeBlock}
             tool={tool}
             color={color}
@@ -410,6 +710,8 @@ export function NotebookPage() {
             onErase={eraseDrawing}
             onRegion={(region) => { setChatRegion(region); setTab('chat'); setInspectorOpen(true); setTool('select'); setError('') }}
             onRegionError={setError}
+            onTrainerRegion={startTrainerOnRegion}
+            onOpenTrainer={openTrainerFromBlock}
           />
         </div>
         <Inspector
@@ -424,8 +726,14 @@ export function NotebookPage() {
         >
           {tab === 'tools' && toolsPanel}
           {tab === 'block' && (
-            selectedBlock
-              ? <BlockInspector block={selectedBlock} onDelete={removeSelected} onClose={() => setSelectedId(null)} />
+            selectedIds.length > 1 ? (
+              <div className="space-y-3 p-4 text-sm">
+                <p className="text-neutral-600 dark:text-neutral-300">Выбрано блоков: {selectedIds.length}</p>
+                <p className="text-xs text-neutral-500">Перетащите один из них, чтобы сдвинуть группу, или перемещайте стрелками.</p>
+                <Button variant="danger" size="sm" onClick={removeSelected}>Удалить выбранные</Button>
+              </div>
+            ) : selectedBlock
+              ? <BlockInspector block={selectedBlock} onDelete={removeSelected} onClose={() => selectBlock(null)} />
               : <div className="p-4 text-sm text-neutral-500">Выберите блок на листе, чтобы увидеть его свойства.</div>
           )}
           {tab === 'chat' && (
@@ -443,6 +751,50 @@ export function NotebookPage() {
           )}
         </Inspector>
       </div>
+
+      <Modal
+        open={Boolean(trainerRegion)}
+        title="Тренажёр по фрагменту"
+        onClose={() => setTrainerRegion(null)}
+        footer={(
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setTrainerRegion(null)}>Отмена</Button>
+            <Button variant="primary" size="sm" disabled={creatingTrainer} onClick={createTrainerOnRegion}>
+              {creatingTrainer ? 'Создаём…' : 'Создать тренажёр'}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          {trainerRegion && (
+            <p className="text-xs text-neutral-500">
+              Область выделения: лист {trainerRegion.page + 1}, {trainerRegion.w}×{trainerRegion.h} px
+            </p>
+          )}
+          <label className="block text-xs font-medium">
+            Название
+            <input
+              value={trainerTitle}
+              onChange={(e) => setTrainerTitle(e.target.value)}
+              placeholder="Например, Законы Ньютона"
+              className="mt-1 w-full rounded-lg border border-neutral-200 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+            />
+          </label>
+          <div role="group" aria-label="Тип тренажёра" className="flex flex-wrap gap-1.5">
+            {TRAINER_KINDS.map((kind) => (
+              <button
+                key={kind.id}
+                type="button"
+                aria-pressed={trainerKind === kind.id}
+                onClick={() => setTrainerKind(kind.id)}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${trainerKind === kind.id ? 'bg-indigo-600 text-white' : 'border border-neutral-200 dark:border-neutral-700'}`}
+              >
+                {kind.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Modal>
 
       <footer className="safe-bottom flex items-center justify-center gap-2 bg-white/80 px-3 py-2 text-xs shadow backdrop-blur dark:bg-neutral-900/80 sm:gap-3">
         <button

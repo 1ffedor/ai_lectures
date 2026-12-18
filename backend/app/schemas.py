@@ -84,6 +84,18 @@ class AnnotationCreate(BaseModel):
     points: list[float] = Field(min_length=4, max_length=20000)
 
 
+class TrainerBlockCreate(BaseModel):
+    page: int = Field(ge=0, le=199)
+    x: float = Field(ge=0, le=794)
+    y: float = Field(ge=0, le=1123)
+    w: float = Field(ge=16, le=794)
+    h: float = Field(ge=16, le=1123)
+    trainer_id: str | None = None
+    title: str = Field(default='', max_length=120)
+    kind: Literal['test', 'scheme', 'simulation'] = 'test'
+    image: str | None = Field(default=None, max_length=2500000)
+
+
 class ChatTurn(BaseModel):
     role: Literal['user', 'assistant']
     content: str = Field(min_length=1, max_length=6000)

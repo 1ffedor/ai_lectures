@@ -118,6 +118,10 @@ export const api = {
   // Blocks
   createAnnotation: (lectureId: string, annotation: { page: number; tool: string; color: string; width: number; points: number[] }) =>
     req<Block>(`/lectures/${lectureId}/annotations`, { method: 'POST', body: JSON.stringify(annotation) }),
+  createTrainerBlock: (
+    lectureId: string,
+    payload: { page: number; x: number; y: number; w: number; h: number; trainer_id?: string | null; title?: string; kind?: 'test' | 'scheme' | 'simulation'; image?: string },
+  ) => req<Block>(`/lectures/${lectureId}/trainer-blocks`, { method: 'POST', body: JSON.stringify(payload) }),
   updateBlock: (blockId: string, patch: Record<string, unknown>) =>
     req<Block>(`/blocks/${blockId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteBlock: (blockId: string) => req<void>(`/blocks/${blockId}`, { method: 'DELETE' }),
