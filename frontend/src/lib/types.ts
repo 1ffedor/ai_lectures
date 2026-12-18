@@ -52,6 +52,9 @@ export type SimulationState = {
   html: string
   error?: string
   pending?: boolean
+  // Partial HTML streamed while the model is still generating.
+  draft_html?: string
+  draft_chars?: number
 }
 
 export type SyncAction = 'add' | 'update' | 'replace' | 'attach' | 'keep'

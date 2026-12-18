@@ -1,4 +1,5 @@
 import hashlib
+import time
 from pathlib import Path
 import cv2
 
@@ -12,7 +13,7 @@ from app.models import Trainer, TrainerAttempt
 from app.services.trainer import DeepSeekTrainer
 from app.services.trainer_prompt import build_document
 from app.services.scan import decode_image
-from app.services.simulation import generate_simulation
+from app.services.simulation import generate_simulation, stream_simulation
 
 router = APIRouter()
 
@@ -21,7 +22,9 @@ def _run_simulation(trainer_id: str, jpeg: bytes, session_factory=None) -> None:
     """Generate the interactive app in the background and persist the result.
 
     Runs in its own DB session so it survives after the HTTP response is sent
-    (the user may already have navigated to another page/tab).
+    (the user may already have navigated to another page/tab). While the model
+    streams HTML, the current partial draft is written to `config.draft_html`
+    so polling clients can render the app before it is complete.
     """
     factory = session_factory or get_sessionmaker()
     db = factory()
@@ -30,7 +33,21 @@ def _run_simulation(trainer_id: str, jpeg: bytes, session_factory=None) -> None:
         if trainer is None:
             return
         try:
-            result = generate_simulation(get_settings(), jpeg)
+            last_saved = 0
+            last_save_at = 0.0
+
+            def on_progress(html: str, chars: int) -> None:
+                # Throttle partial writes: SSE deltas arrive many times a second,
+                # we only need a rough preview for polling clients.
+                nonlocal last_saved, last_save_at
+                now = time.monotonic()
+                if chars - last_saved < 512 and now - last_save_at < 0.5:
+                    return
+                last_saved, last_save_at = chars, now
+                trainer.config = {**trainer.config, 'draft_html': html}
+                db.commit()
+
+            result = stream_simulation(get_settings(), jpeg, on_progress=on_progress)
         except Exception as exc:  # noqa: BLE001 — record any failure for the client
             trainer.status = 'error'
             trainer.config = {'error': str(exc)}
@@ -77,7 +94,9 @@ def trainer_simulate(file: UploadFile = File(...), lecture_id: str | None = Form
 def trainer_simulation(trainer_id: str, db: Session = Depends(get_db)):
     trainer = _trainer_or_404(db, trainer_id)
     if trainer.status == 'generating':
-        return {'trainer_id': trainer.id, 'status': 'generating', 'title': trainer.topic, 'html': ''}
+        draft = (trainer.config or {}).get('draft_html', '')
+        return {'trainer_id': trainer.id, 'status': 'generating', 'title': trainer.topic,
+                'html': '', 'draft_html': draft, 'draft_chars': len(draft)}
     if trainer.status == 'error':
         return {'trainer_id': trainer.id, 'status': 'error', 'title': trainer.topic, 'html': '',
                 'error': (trainer.config or {}).get('error', 'Не удалось создать тренажёр')}

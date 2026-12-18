@@ -17,7 +17,7 @@ def test_simulation_from_photo(client, monkeypatch):
     import cv2
     import numpy as np
     html = '<!doctype html><html><head><title>IRQ</title></head><body><script>let state=0</script></body></html>'
-    monkeypatch.setattr(trainer_routes, 'generate_simulation', lambda settings, jpeg: {'title': 'IRQ', 'html': html})
+    monkeypatch.setattr(trainer_routes, 'stream_simulation', lambda settings, jpeg, on_progress=None: {'title': 'IRQ', 'html': html})
     image = cv2.imencode('.png', np.zeros((50, 50, 3), dtype=np.uint8))[1].tobytes()
     response = client.post('/api/trainer/simulate', files={'file': ('board.png', image, 'image/png')})
     assert response.status_code == 200
@@ -38,15 +38,56 @@ def test_simulation_records_error_status(client, monkeypatch):
     import numpy as np
     from app.api import trainer_routes
 
-    def boom(settings, jpeg):
+    def boom(settings, jpeg, on_progress=None):
         raise RuntimeError('model failed')
 
-    monkeypatch.setattr(trainer_routes, 'generate_simulation', boom)
+    monkeypatch.setattr(trainer_routes, 'stream_simulation', boom)
     image = cv2.imencode('.png', np.zeros((50, 50, 3), dtype=np.uint8))[1].tobytes()
     started = client.post('/api/trainer/simulate', files={'file': ('board.png', image, 'image/png')}).json()
     result = _wait_ready(client, started['trainer_id'])
     assert result['status'] == 'error'
     assert result['error'] == 'model failed'
+
+
+def test_simulation_streams_partial_draft_while_generating(client, monkeypatch, temp_db):
+    """The background generator gets a progress callback and its partial HTML
+    becomes visible through the polling endpoint before the app is finished."""
+    import cv2
+    import numpy as np
+    import time
+
+    seen = {}
+
+    def fake_stream(settings, jpeg, on_progress=None):
+        assert on_progress is not None
+        on_progress('<!doctype html><html><head><title>Draft</title></head><body><p>строк', 60)
+        seen['draft'] = True
+        time.sleep(0.3)
+        html = '<!doctype html><html><head><title>IRQ</title></head><body><script>let state=0</script></body></html>'
+        on_progress(html, len(html))
+        return {'title': 'IRQ', 'html': html}
+
+    monkeypatch.setattr(trainer_routes, 'stream_simulation', fake_stream)
+    image = cv2.imencode('.png', np.zeros((50, 50, 3), dtype=np.uint8))[1].tobytes()
+    started = client.post('/api/trainer/simulate', files={'file': ('board.png', image, 'image/png')}).json()
+    tid = started['trainer_id']
+
+    deadline = time.time() + 5
+    draft_seen = None
+    while time.time() < deadline:
+        data = client.get(f'/api/trainer/{tid}/simulation').json()
+        if data.get('status') == 'generating' and 'строк' in (data.get('draft_html') or ''):
+            draft_seen = data
+            break
+        if data.get('status') != 'generating':
+            break
+        time.sleep(0.01)
+    assert draft_seen is not None, 'partial draft was never exposed while generating'
+    assert draft_seen['draft_chars'] >= 50
+
+    result = _wait_ready(client, tid)
+    assert result['status'] == 'ready'
+    assert result['html'].endswith('</html>')
 
 
 def test_saved_trainers_include_only_completed_apps_and_filter_by_lecture(client, temp_db):
