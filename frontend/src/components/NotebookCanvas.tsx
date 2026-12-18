@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Stage, Layer, Image as KonvaImage, Group, Rect, Transformer, Line, Arrow, Ellipse } from 'react-konva'
+import { Stage, Layer, Image as KonvaImage, Group, Rect, Transformer, Line, Arrow, Ellipse, Text as KonvaText } from 'react-konva'
 import type Konva from 'konva'
 import useImage from 'use-image'
 import type { Block } from '../lib/types'
 import { blockFileUrl } from '../lib/api'
 import { PaperBackground, PAGE_W, PAGE_H } from './PaperBackground'
 
+export type ViewStyle = 'handwriting' | 'text' | 'mixed'
 export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region'
 export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region'>; color: string; width: number; points: number[] }
 export type ChatRegion = { page: number; image: string }
@@ -18,6 +19,7 @@ type Props = {
   pageCount: number
   onPageChange?: (page: number) => void
   zoom: number
+  viewStyle?: ViewStyle
   selectedId?: string | null
   onSelect?: (id: string | null) => void
   onMoveBlock?: (id: string, x: number, y: number) => void
@@ -48,15 +50,94 @@ function DrawingShape({ drawing, selected = false }: { drawing: Drawing; selecte
   return <Line points={points} {...common} />
 }
 
-function BlockNode({
+function blockText(block: Block): string {
+  return (block.ocr_text || block.semantic || '').trim()
+}
+
+/** Renders a block as typed text (ocr/semantic) instead of the handwriting image. */
+function TextBlockNode({
   block,
   selected,
+  text,
   onSelect,
   onMove,
   onResize,
 }: {
   block: Block
   selected: boolean
+  text: string
+  onSelect?: (id: string | null) => void
+  onMove?: (id: string, x: number, y: number) => void
+  onResize?: (id: string, w: number, h: number) => void
+}) {
+  const groupRef = useRef<Konva.Group>(null)
+  const trRef = useRef<Konva.Transformer>(null)
+
+  useEffect(() => {
+    if (!trRef.current) return
+    trRef.current.nodes(selected && groupRef.current ? [groupRef.current] : [])
+    trRef.current.getLayer()?.batchDraw()
+  }, [selected])
+
+  const fontSize = Math.max(16, Math.min(28, Math.round(block.h * 0.42)))
+
+  return (
+    <>
+      <Group
+        ref={groupRef}
+        x={block.x}
+        y={block.y}
+        draggable={Boolean(onMove)}
+        onClick={() => onSelect?.(block.id)}
+        onTap={() => onSelect?.(block.id)}
+        onDragEnd={(e) => onMove?.(block.id, Math.round(e.target.x()), Math.round(e.target.y()))}
+        onTransformEnd={(e) => {
+          const node = e.target
+          const scaleX = node.scaleX()
+          node.scaleX(1)
+          node.scaleY(1)
+          onResize?.(block.id, Math.max(40, Math.round(block.w * scaleX)), block.h)
+        }}
+      >
+        <Rect width={block.w} height={block.h} fill="#ffffff" stroke={selected ? '#2a63f6' : '#cfdfff'} strokeWidth={1} dash={selected ? undefined : [4, 4]} cornerRadius={4} />
+        <KonvaText
+          text={text}
+          x={6}
+          y={4}
+          width={Math.max(8, block.w - 12)}
+          height={Math.max(8, block.h - 8)}
+          fontSize={fontSize}
+          fontFamily="Golos Text, Segoe UI, sans-serif"
+          fill="#1a1a1f"
+          wrap="word"
+          ellipsis
+        />
+      </Group>
+      {selected && (
+        <Transformer
+          ref={trRef}
+          rotateEnabled={false}
+          borderStroke="#2a63f6"
+          borderDash={[4, 3]}
+          anchorSize={7}
+          boundBoxFunc={(oldBox, newBox) => (newBox.width < 16 || newBox.height < 16 ? oldBox : newBox)}
+        />
+      )}
+    </>
+  )
+}
+
+function BlockNode({
+  block,
+  selected,
+  viewStyle = 'handwriting',
+  onSelect,
+  onMove,
+  onResize,
+}: {
+  block: Block
+  selected: boolean
+  viewStyle?: ViewStyle
   onSelect?: (id: string | null) => void
   onMove?: (id: string, x: number, y: number) => void
   onResize?: (id: string, w: number, h: number) => void
@@ -64,6 +145,15 @@ function BlockNode({
   const [img] = useImage(blockFileUrl(block.png_path), 'anonymous')
   const groupRef = useRef<Konva.Group>(null)
   const trRef = useRef<Konva.Transformer>(null)
+  const text = blockText(block)
+
+  // Decide whether to render as typed text or the original handwriting image.
+  // In 'mixed' mode only blocks that are clearly text/diagrams with OCR become text;
+  // drawings stay as the original image.
+  const isDrawing = block.block_type === 'drawing' || block.block_type === 'diagram' || block.block_type === 'figure'
+  const renderAsText =
+    text.length > 0 &&
+    (viewStyle === 'text' || (viewStyle === 'mixed' && !isDrawing))
 
   useEffect(() => {
     if (!trRef.current) return
@@ -74,6 +164,19 @@ function BlockNode({
     }
     trRef.current.getLayer()?.batchDraw()
   }, [selected, img])
+
+  if (renderAsText) {
+    return (
+      <TextBlockNode
+        block={block}
+        selected={selected}
+        text={text}
+        onSelect={onSelect}
+        onMove={onMove}
+        onResize={onResize}
+      />
+    )
+  }
 
   if (!img) {
     return (
@@ -134,6 +237,7 @@ export function NotebookCanvas({
   pageCount,
   onPageChange,
   zoom,
+  viewStyle = 'handwriting',
   selectedId,
   onSelect,
   onMoveBlock,
@@ -293,7 +397,7 @@ export function NotebookCanvas({
                   <Group>
                     <PaperBackground paperStyle={paperStyle} />
                     {blocks.filter((b) => b.page === index && b.block_type !== 'annotation').map((b) => (
-                      <BlockNode key={b.id} block={b} selected={selectedId === b.id}
+                      <BlockNode key={b.id} block={b} selected={selectedId === b.id} viewStyle={viewStyle}
                         onSelect={tool === 'select' ? onSelect : undefined} onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
                     ))}
                     {blocks.filter((b) => b.page === index && b.block_type === 'annotation').map((b) => (

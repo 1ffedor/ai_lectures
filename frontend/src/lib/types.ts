@@ -40,8 +40,18 @@ export type SavedTrainer = {
   lecture_id: string | null
   title: string
   source: string
+  status?: 'ready' | 'generating' | 'error' | string
   created_at: string
   image_available: boolean
+}
+
+export type SimulationState = {
+  trainer_id: string
+  status?: 'ready' | 'generating' | 'error' | string
+  title: string
+  html: string
+  error?: string
+  pending?: boolean
 }
 
 export type SyncAction = 'add' | 'update' | 'replace' | 'attach' | 'keep'
