@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     trainer_model: str = "deepseek-flash"
     # Generation of a full HTML/CSS/JS app is slow: give it its own timeout.
     trainer_generate_timeout: float = 420.0
+    # Optional separate provider for the trainer. When set, the trainer uses
+    # these credentials instead of the DeepSeek ones (e.g. an OpenAI-compatible
+    # endpoint). Leave empty to reuse DeepSeek.
+    trainer_api_key: str = ""
+    trainer_base_url: str = ""
+    # Comma-separated list of selectable trainer models, e.g.
+    # "deepseek-flash,gpt-6.3-astra,gpt-6.2-sol". First entry is the default.
+    trainer_models: str = ""
 
     ocr_provider: str = ""
     ocr_api_key: str = ""
@@ -36,6 +44,29 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.frontend_origins.split(",") if o.strip()]
+
+    @property
+    def trainer_effective_key(self) -> str:
+        return self.trainer_api_key or self.deepseek_api_key
+
+    @property
+    def trainer_effective_base_url(self) -> str:
+        return (self.trainer_base_url or self.deepseek_base_url).rstrip("/")
+
+    @property
+    def trainer_model_options(self) -> list[str]:
+        """Models the user can pick in the UI (falls back to the single trainer_model)."""
+        raw = [m.strip() for m in (self.trainer_models or "").split(",") if m.strip()]
+        if raw:
+            return raw
+        return [self.trainer_model or self.deepseek_model]
+
+    def resolve_trainer_model(self, requested: str | None) -> str:
+        """Return a model from the allowed list only (ignore unknown input)."""
+        options = self.trainer_model_options
+        if requested and requested in options:
+            return requested
+        return options[0]
 
 
 @lru_cache

@@ -22,10 +22,18 @@ def _trainer_or_404(db: Session, trainer_id: str) -> Trainer:
     return t
 
 
+@router.get("/api/trainer/models")
+def trainer_models():
+    """Selectable trainer models (configured via TRAINER_MODELS / TRAINER_MODEL)."""
+    s = get_settings()
+    return {"models": s.trainer_model_options, "default": s.trainer_model_options[0]}
+
+
 @router.post("/api/trainer/analyze")
 async def trainer_analyze(
     file: UploadFile = File(...),
     lecture_id: str | None = Form(default=None),
+    model: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ):
     """Photo -> topic + clarifying questions."""
@@ -36,7 +44,7 @@ async def trainer_analyze(
     except ValueError:
         raise HTTPException(status_code=400, detail="Некорректное изображение")
 
-    analysis, source = DeepSeekTrainer(settings).analyze(data)
+    analysis, source = DeepSeekTrainer(settings).analyze(data, model=settings.resolve_trainer_model(model))
 
     rel = f"trainer/{hashlib.sha1(data).hexdigest()[:16]}.png"
     path = Path(settings.storage_dir) / rel
@@ -74,7 +82,9 @@ def trainer_answer(trainer_id: str, payload: dict, db: Session = Depends(get_db)
     answers = payload.get("answers") or {}
     if not isinstance(answers, dict):
         answers = {}
-    cfg, source = DeepSeekTrainer(settings).generate(image, answers)
+    cfg, source = DeepSeekTrainer(settings).generate(
+        image, answers, model=settings.resolve_trainer_model(payload.get("model"))
+    )
     t.config = cfg
     t.source = source
     t.status = "ready"

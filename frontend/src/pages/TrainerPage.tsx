@@ -6,7 +6,7 @@ import type {
   TrainerApp,
   TrainerQuestion,
 } from '../lib/types'
-import { AppFrame } from '../components/trainer/AppFrame'
+import { AppHost } from '../components/trainer/AppHost'
 
 type Phase = 'pick' | 'questions' | 'app'
 
@@ -29,8 +29,19 @@ export function TrainerPage() {
   const [analysis, setAnalysis] = useState<TrainerAnalyzeResponse | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [app, setApp] = useState<TrainerApp | null>(null)
-  const [document, setDocument] = useState('')
   const [logs, setLogs] = useState<LogEntry[]>([])
+  const [models, setModels] = useState<string[]>([])
+  const [model, setModel] = useState('')
+
+  useEffect(() => {
+    api
+      .trainerModels()
+      .then((r) => {
+        setModels(r.models)
+        setModel((cur) => cur || r.default)
+      })
+      .catch(() => {})
+  }, [])
 
   function log(text: string, kind: LogEntry['kind'] = 'info') {
     setLogs((prev) => [...prev, { time: nowLabel(), text, kind }])
@@ -50,7 +61,6 @@ export function TrainerPage() {
     setPreview(URL.createObjectURL(f))
     setAnalysis(null)
     setApp(null)
-    setDocument('')
     setPhase('pick')
     setError('')
     setLogs([{ time: nowLabel(), text: `Выбрано фото: ${f.name} (${Math.round(f.size / 1024)} КБ)` }])
@@ -63,7 +73,7 @@ export function TrainerPage() {
     const t0 = performance.now()
     log('Анализ фото: отправка в vision-модель…')
     try {
-      const res = await api.analyzeTrainer(file, lectureId)
+      const res = await api.analyzeTrainer(file, lectureId, model || undefined)
       const dt = ((performance.now() - t0) / 1000).toFixed(1)
       log(
         `Тема определена: «${res.topic}» (${res.source === 'fallback' ? 'fallback, без модели' : 'LLM'}) — ${dt}с`,
@@ -88,15 +98,14 @@ export function TrainerPage() {
     const t0 = performance.now()
     log('Генерация интерактивного приложения: LLM строит модель системы…')
     try {
-      const res = await api.answerTrainer(analysis.trainer_id, answers)
+      const res = await api.answerTrainer(analysis.trainer_id, answers, model || undefined)
       const dt = ((performance.now() - t0) / 1000).toFixed(1)
-      const kb = Math.round((res.document.length / 1024) * 10) / 10
+      const kb = Math.round(((res.app.html.length + res.app.css.length + res.app.javascript.length) / 1024) * 10) / 10
       log(
         `Приложение готово: «${res.app.title}» (${res.app.type}, ${kb} КБ кода) — ${dt}с`,
         'ok',
       )
       setApp(res.app)
-      setDocument(res.document)
       setPhase('app')
     } catch (e) {
       log(`Ошибка генерации: ${(e as Error).message}`, 'warn')
@@ -123,13 +132,31 @@ export function TrainerPage() {
             работающую интерактивную модель, с которой можно взаимодействовать прямо здесь.
           </p>
 
-          <div className="mb-4 flex flex-wrap gap-2">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             <button
               onClick={() => inputRef.current?.click()}
               className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm hover:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
             >
               {file ? 'Выбрать другое фото' : 'Выбрать фото'}
             </button>
+            {models.length > 0 && (
+              <label className="flex items-center gap-1.5 text-xs text-neutral-500">
+                Модель
+                <select
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  disabled={loading}
+                  data-testid="trainer-model-select"
+                  className="rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-xs outline-none focus:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
+                >
+                  {models.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <input
               ref={inputRef}
               type="file"
@@ -232,7 +259,7 @@ export function TrainerPage() {
                 </span>
               </div>
               {app.description && <p className="text-sm text-neutral-500">{app.description}</p>}
-              <AppFrame title={app.title} document={document} height={640} />
+              <AppHost app={app} />
             </div>
           )}
         </div>

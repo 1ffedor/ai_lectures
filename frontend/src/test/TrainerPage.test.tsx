@@ -5,16 +5,22 @@ import { MemoryRouter } from 'react-router-dom'
 import { TrainerPage } from '../pages/TrainerPage'
 
 describe('TrainerPage', () => {
-  it('analyzes a photo and renders the generated app in a sandboxed iframe', async () => {
+  it('analyzes a photo and renders the generated app inline via Shadow DOM', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:test')
     URL.revokeObjectURL = vi.fn()
     const calls: string[] = []
-    const doc = '<!doctype html><html><body><div id="g"></div><script>window.__x=1</script></body></html>'
 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
         calls.push(url)
+        if (url.includes('/trainer/models')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ models: ['deepseek-flash', 'gpt-6.3-astra'], default: 'deepseek-flash' }),
+          }
+        }
         if (url.includes('/trainer/analyze')) {
           return {
             ok: true,
@@ -40,11 +46,11 @@ describe('TrainerPage', () => {
                 title: 'Виртуальный i8086',
                 description: 'Вводи команды и смотри регистры',
                 type: 'virtual_device',
-                html: '<div id="root"></div>',
-                css: 'body{background:#111}',
-                javascript: 'console.log(1)',
+                html: '<div id="root"><p id="out">0</p></div>',
+                css: '#root{color:rgb(1,2,3)}',
+                javascript: "document.getElementById('out').textContent = '42'",
               },
-              document: doc,
+              document: '<unused>',
             }),
           }
         }
@@ -59,21 +65,28 @@ describe('TrainerPage', () => {
       </MemoryRouter>,
     )
 
+    // model selector loaded from /api/trainer/models
+    await waitFor(() => expect(screen.getByTestId('trainer-model-select')).toBeInTheDocument())
+
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
     await user.upload(input, new File(['x'], 'board.png', { type: 'image/png' }))
     await user.click(screen.getByText('Сделать модель'))
 
     await waitFor(() => expect(screen.getByText('Прерывания в i8086')).toBeInTheDocument())
-    // free-form answer field is present next to options
     expect(screen.getByPlaceholderText('или впиши свой вариант…')).toBeInTheDocument()
 
     await user.click(screen.getByText('Собрать модель'))
     await waitFor(() => expect(screen.getByText('Виртуальный i8086')).toBeInTheDocument())
 
-    const frame = screen.getByTestId('trainer-app-frame') as HTMLIFrameElement
-    expect(frame.getAttribute('srcdoc')).toBe(doc)
-    expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
-    expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin')
+    // the app is rendered inline into a shadow root and its JS ran
+    const host = screen.getByTestId('trainer-app-host')
+    const root = host.shadowRoot
+    expect(root).not.toBeNull()
+    expect(root!.querySelector('#root')).not.toBeNull()
+    expect(root!.querySelector('#out')!.textContent).toBe('42')
+    // css is inside the shadow root, so it cannot leak into the page
+    expect(root!.querySelector('style')!.textContent).toContain('#root{color:rgb(1,2,3)}')
+
     expect(calls.some((u) => u.includes('/trainer/analyze'))).toBe(true)
     expect(calls.some((u) => u.includes('/trainer/t1/answer'))).toBe(true)
     vi.unstubAllGlobals()

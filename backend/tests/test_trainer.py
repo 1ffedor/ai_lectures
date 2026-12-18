@@ -278,3 +278,21 @@ def test_generate_uses_long_timeout(monkeypatch):
     assert source == "llm"
     assert app["title"] == "T"
     assert captured["timeout"] == 420.0
+
+
+def test_trainer_models_endpoint_and_resolve():
+    from app.config import Settings
+
+    s = Settings(trainer_models="deepseek-flash,gpt-6.3-astra,gpt-6.2-sol")
+    assert s.trainer_model_options == ["deepseek-flash", "gpt-6.3-astra", "gpt-6.2-sol"]
+    assert s.resolve_trainer_model("gpt-6.3-astra") == "gpt-6.3-astra"
+    assert s.resolve_trainer_model("unknown") == "deepseek-flash"  # not allowed -> default
+    assert s.resolve_trainer_model(None) == "deepseek-flash"
+
+
+def test_trainer_models_endpoint_returns_list(client):
+    r = client.get("/api/trainer/models")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["models"]
+    assert body["default"] == body["models"][0]

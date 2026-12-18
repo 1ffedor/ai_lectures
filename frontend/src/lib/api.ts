@@ -77,17 +77,20 @@ export const api = {
     }),
 
   // Trainer
-  analyzeTrainer: (file: File, lectureId?: string) => {
+  analyzeTrainer: (file: File, lectureId?: string, model?: string) => {
     const fd = new FormData()
     fd.append('file', file)
     if (lectureId) fd.append('lecture_id', lectureId)
+    if (model) fd.append('model', model)
     return req<TrainerAnalyzeResponse>('/trainer/analyze', { method: 'POST', body: fd })
   },
-  answerTrainer: (trainerId: string, answers: Record<string, string>) =>
+  answerTrainer: (trainerId: string, answers: Record<string, string>, model?: string) =>
     req<TrainerAnswerResponse>(`/trainer/${trainerId}/answer`, {
       method: 'POST',
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ answers, model }),
     }),
+  trainerModels: () =>
+    req<{ models: string[]; default: string }>('/trainer/models'),
   getTrainer: (trainerId: string) =>
     req<{ trainer_id: string; status: string; app: TrainerApp; document: string; topic: string }>(
       `/trainer/${trainerId}`,
