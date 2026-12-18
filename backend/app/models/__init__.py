@@ -5,6 +5,17 @@ from app.models.entities import (
     PendingBlock,
     Scan,
     SyncEvent,
+    Trainer,
+    TrainerAttempt,
 )
 
-__all__ = ["Discipline", "Lecture", "Scan", "Block", "SyncEvent", "PendingBlock"]
+__all__ = [
+    "Discipline",
+    "Lecture",
+    "Scan",
+    "Block",
+    "SyncEvent",
+    "PendingBlock",
+    "Trainer",
+    "TrainerAttempt",
+]

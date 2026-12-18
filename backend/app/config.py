@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-chat"
     deepseek_timeout: float = 60.0
 
+    # Vision-capable model used by the interactive trainer (falls back to
+    # deepseek_model when empty).
+    trainer_model: str = "deepseek-flash"
+
     ocr_provider: str = ""
     ocr_api_key: str = ""
     ocr_app_id: str = ""

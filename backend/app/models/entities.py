@@ -128,6 +128,39 @@ class SyncEvent(Base, TimestampMixin):
     lecture: Mapped["Lecture"] = relationship(back_populates="events")
 
 
+class Trainer(Base, TimestampMixin):
+    """Interactive trainer generated from a board photo.
+
+    status: draft (awaiting answers) | ready (config generated).
+    """
+
+    __tablename__ = "trainers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    lecture_id: Mapped[str | None] = mapped_column(
+        ForeignKey("lectures.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    image_path: Mapped[str] = mapped_column(String(512), default="")
+    status: Mapped[str] = mapped_column(String(32), default="draft")
+    topic: Mapped[str] = mapped_column(String(255), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    questions: Mapped[list] = mapped_column(JSON, default=list)
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    source: Mapped[str] = mapped_column(String(32), default="fallback")
+
+
+class TrainerAttempt(Base):
+    __tablename__ = "trainer_attempts"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    trainer_id: Mapped[str] = mapped_column(
+        ForeignKey("trainers.id", ondelete="CASCADE"), index=True
+    )
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class PendingBlock(Base):
     """Staged CV output of a scan preview, awaiting user confirmation."""
 
