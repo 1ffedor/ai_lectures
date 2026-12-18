@@ -35,3 +35,6 @@ backend/.cache/
 .DS_Store
 Thumbs.db
 *.log
+
+# runtime logs / data (root-level)
+data/
