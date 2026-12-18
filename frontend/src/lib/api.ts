@@ -75,6 +75,7 @@ export const api = {
     req<{ reverted: number; page_count?: number; blocks: Block[] }>(`/lectures/${lectureId}/undo`, {
       method: 'POST',
     }),
+  deduplicate: (lectureId: string) => req<{ changed: number; page_count: number; blocks: Block[] }>(`/lectures/${lectureId}/deduplicate`, { method: 'POST' }),
 
   // Trainer
   simulateTrainer: (file: File, lectureId?: string) => {
@@ -109,6 +110,8 @@ export const api = {
     }),
 
   // Blocks
+  createAnnotation: (lectureId: string, annotation: { page: number; tool: string; color: string; width: number; points: number[] }) =>
+    req<Block>(`/lectures/${lectureId}/annotations`, { method: 'POST', body: JSON.stringify(annotation) }),
   updateBlock: (blockId: string, patch: Record<string, unknown>) =>
     req<Block>(`/blocks/${blockId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteBlock: (blockId: string) => req<void>(`/blocks/${blockId}`, { method: 'DELETE' }),

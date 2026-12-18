@@ -72,6 +72,15 @@ describe('NotebookPage', () => {
     expect(screen.getByText(/Стр\. 1 \/ 1/)).toBeInTheDocument()
   })
 
+  it('renders each A4 sheet in the scrolling notebook', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ...lecture, page_count: 3 }) })))
+    render(<MemoryRouter initialEntries={['/lectures/lec1']}><Routes>
+      <Route path="/lectures/:lectureId" element={<NotebookPage />} />
+    </Routes></MemoryRouter>)
+    await screen.findByText('Лист 3')
+    expect(screen.getAllByText('A4 · 210 × 297 мм')).toHaveLength(3)
+  })
+
   it('undoes the last scan via the API and replaces blocks', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/lectures/lec1' && (!init?.method || init.method === 'GET')) {

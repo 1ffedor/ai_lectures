@@ -14,7 +14,8 @@ from app.models import Block, Lecture, PendingBlock, Scan, SyncEvent
 from app.services.cv import MAX_SIDE, _downscale, block_fingerprint, clean_background, extract_blocks, extract_regions, rotate_image, straighten_board
 from app.services.ocr import DeepSeekOCR, get_ocr
 from app.services.sync import DeepSeekSync
-from app.services.lecture_generation import generate_sections, render_sections
+from app.services.lecture_generation import recognize_board
+from app.services.facsimile import board_safe_crop, clean_facsimile, page_blocks, remove_repeated_regions
 
 PAGE_W = 794  # A4 @ 96dpi
 PAGE_H = 1123
@@ -66,18 +67,14 @@ def analyse_scan(
     image_bgr = rotate_image(image_bgr, rotation)
     straight = _downscale(straighten_board(image_bgr, quad), MAX_SIDE)
     if settings.tokenwave_api_key:
-        ok, jpeg = cv2.imencode('.jpg', image_bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        ok, jpeg = cv2.imencode('.jpg', straight, [cv2.IMWRITE_JPEG_QUALITY, 90])
         if not ok:
             raise RuntimeError('Не удалось подготовить фотографию')
-        blocks = render_sections(generate_sections(settings, jpeg.tobytes()))
-        # Compose the same cards used by the notebook for the scan preview.
-        cards = [cv2.imdecode(np.frombuffer(b['png'], dtype=np.uint8), cv2.IMREAD_COLOR) for b in blocks]
-        canvas = np.full((sum(card.shape[0] + 24 for card in cards), 1000, 3), 255, dtype=np.uint8)
-        top = 0
-        for card in cards:
-            canvas[top:top + card.shape[0], :] = card
-            top += card.shape[0] + 24
-        return blocks, straight, canvas
+        recognition = recognize_board(settings, jpeg.tobytes())
+        cropped = board_safe_crop(straight, recognition.get('bbox'))
+        clean = clean_facsimile(cropped)
+        blocks = page_blocks(clean, str(recognition.get('text') or ''))
+        return blocks, straight, clean
     # cleaned board for the preview screen
     clean, mask = clean_background(straight)
     ocr = get_ocr(settings)
@@ -148,7 +145,7 @@ def _existing_for_sync(db, lecture: Lecture) -> list[dict]:
             "block_type": b.block_type,
             "fingerprint": (b.meta or {}).get("fingerprint", ""),
         }
-        for b in db.query(Block).filter_by(lecture_id=lecture.id).order_by(Block.z_index).all()
+        for b in db.query(Block).filter_by(lecture_id=lecture.id).filter(Block.block_type != 'annotation').order_by(Block.z_index).all()
     ]
 
 
@@ -186,6 +183,18 @@ def plan_for_lecture(
         for n in norm_new:
             n["x"] = _snap(n["x"] + dx, MARGIN_X)
             n["y"] = _snap(n["y"] + dy, MARGIN_TOP)
+
+    if norm_new and all(n.get('block_type') == 'facsimile' for n in norm_new):
+        # Preserve every snapshot in sequence. Only an identical visual page is a duplicate.
+        by_fingerprint = {b['fingerprint']: b for b in existing if b.get('fingerprint')}
+        plan = []
+        for i, block in enumerate(norm_new):
+            same = by_fingerprint.get(block.get('fingerprint'))
+            if same:
+                plan.append({'action': 'keep', 'block_id': same['id'], 'new_index': i, 'confidence': 1.0})
+            else:
+                plan.append({'action': 'add', 'new': block, 'new_index': i, 'confidence': 1.0})
+        return plan
 
     sync = DeepSeekSync(settings)
     return sync.plan(existing, norm_new)
@@ -251,7 +260,7 @@ def _best_position_on_page(
 
 def occupied_boxes(db, lecture_id: str, exclude: set[str] | None = None) -> list[tuple]:
     exclude = exclude or set()
-    rows = db.query(Block).filter_by(lecture_id=lecture_id).all()
+    rows = db.query(Block).filter_by(lecture_id=lecture_id).filter(Block.block_type != 'annotation').all()
     return [(b.page, b.x, b.y, b.w, b.h) for b in rows if b.id not in exclude]
 
 
@@ -302,6 +311,52 @@ def _next_version(db, lecture: Lecture) -> int:
         .first()
     )
     return (last.version if last else 0) + 1
+
+
+def deduplicate_saved_pages(db, settings: Settings, lecture: Lecture) -> int:
+    """Clean repeats in already saved scans, keeping the previous version for undo."""
+    references = []
+    version = _next_version(db, lecture)
+    changed = 0
+    blocks = db.query(Block).filter_by(lecture_id=lecture.id, block_type='facsimile').order_by(Block.z_index).all()
+    for block in blocks:
+        path = _storage(settings) / block.png_path
+        if not path.is_file():
+            continue
+        image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            continue
+        if any(image.shape == reference.shape and np.array_equal(image, reference) for reference in references):
+            remaining, removed = None, 1
+        else:
+            remaining, removed = remove_repeated_regions(image, references)
+        if not removed:
+            references.append(image)
+            continue
+        old = {field: getattr(block, field) for field in ('id', 'lecture_id', 'scan_id', 'page', 'x', 'y', 'w', 'h', 'z_index', 'png_path', 'ocr_text', 'semantic', 'block_type', 'meta')}
+        payload = {'old': old, 'old_page_count': lecture.page_count}
+        if remaining is None:
+            db.add(SyncEvent(lecture_id=lecture.id, block_id=block.id, action='dedupe_delete', payload=payload, version=version))
+            db.delete(block)
+        else:
+            ok, png = cv2.imencode('.png', remaining)
+            if not ok:
+                continue
+            data = png.tobytes()
+            ratio = remaining.shape[1] / remaining.shape[0]
+            block.w = min(block.w, (PAGE_H - MARGIN_BOTTOM - block.y) * ratio)
+            block.h = block.w / ratio
+            block.png_path = _write_block_png(settings, data)
+            block.meta = {**(block.meta or {}), 'fingerprint': block_fingerprint(data)}
+            db.add(SyncEvent(lecture_id=lecture.id, block_id=block.id, action='replace', payload=payload, version=version))
+            references.append(remaining)
+        changed += 1
+    if changed:
+        db.flush()
+        last_page = db.query(Block.page).filter_by(lecture_id=lecture.id).order_by(Block.page.desc()).first()
+        lecture.page_count = max(1, last_page[0] + 1 if last_page else 1)
+        db.commit()
+    return changed
 
 
 def apply_plan(
@@ -498,9 +553,17 @@ def apply_plan(
         # x/y from the sync plan are in notebook coordinates (same canvas the
         # first scan was placed on). Place directly there; find_free_spot only
         # nudges when the spot is occupied or out of bounds.
-        placed_x, placed_y, placed_page = find_free_spot(
-            x, y, w, h, 0, page_count, occupied_boxes(db, lecture.id)
-        )
+        occupied = occupied_boxes(db, lecture.id)
+        if block_type == 'facsimile':
+            placed_page = max((box[0] for box in occupied), default=0)
+            bottom = max((box[2] + box[4] for box in occupied if box[0] == placed_page), default=MARGIN_TOP - 18)
+            placed_y = max(MARGIN_TOP, bottom + 18)
+            if placed_y + h > PAGE_H - MARGIN_BOTTOM:
+                placed_page += 1
+                placed_y = MARGIN_TOP
+            placed_x = (PAGE_W - w) / 2
+        else:
+            placed_x, placed_y, placed_page = find_free_spot(x, y, w, h, 0, page_count, occupied)
         block = Block(
             lecture_id=lecture.id,
             scan_id=scan.id if scan else None,
@@ -555,7 +618,7 @@ def undo_last_version(db, settings: Settings, lecture: Lecture) -> int:
     events = (
         db.query(SyncEvent)
         .filter_by(lecture_id=lecture.id)
-        .filter(SyncEvent.action.in_(["add", "update", "replace", "attach"]))
+        .filter(SyncEvent.action.in_(["add", "update", "replace", "attach", "dedupe_delete"]))
         .order_by(SyncEvent.version.desc())
         .all()
     )
@@ -563,7 +626,9 @@ def undo_last_version(db, settings: Settings, lecture: Lecture) -> int:
         return 0
     latest = events[0].version
     to_revert = [e for e in events if e.version == latest]
+    restore_page_count = 0
     for e in reversed(to_revert):
+        restore_page_count = max(restore_page_count, (e.payload or {}).get('old_page_count', 0))
         if e.action in {"add", "attach"} and e.block_id:
             b = db.get(Block, e.block_id)
             if b is not None:
@@ -581,15 +646,20 @@ def undo_last_version(db, settings: Settings, lecture: Lecture) -> int:
                 b.ocr_text = old.get("ocr_text", b.ocr_text)
                 b.semantic = old.get("semantic", b.semantic)
                 b.block_type = old.get("block_type", b.block_type)
+                b.meta = old.get('meta', b.meta)
+        elif e.action == 'dedupe_delete' and (e.payload or {}).get('old'):
+            if db.get(Block, e.block_id) is None:
+                db.add(Block(**e.payload['old']))
         db.delete(e)
     # shrink page count if the last pages became empty
+    db.flush()
     max_page = (
         db.query(Block)
         .filter_by(lecture_id=lecture.id)
         .order_by(Block.page.desc())
         .first()
     )
-    lecture.page_count = max(1, (max_page.page + 1) if max_page else 1)
+    lecture.page_count = max(1, restore_page_count, (max_page.page + 1) if max_page else 1)
     db.commit()
     return len(to_revert)
 

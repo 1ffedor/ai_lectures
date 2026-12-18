@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'Golos Text';
+  src: url('/fonts/GolosText-Variable.ttf') format('truetype');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Russo One';
+  src: url('/fonts/RussoOne-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --brand-blue: #2a63f6;
+  --brand-ink: #1a1a1f;
+  --brand-paper: #fcfcfc;
+  --app-header-height: 68px;
+}
+
 html,
 body,
 #root {
@@ -10,9 +31,23 @@ body,
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Golos Text', 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   @apply bg-neutral-100 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
+}
+
+h1, .display-title { font-family: 'Russo One', 'Golos Text', sans-serif; font-weight: 400; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+:where(button, a, input, select, textarea):focus-visible { outline: 2px solid #2a63f6; outline-offset: 3px; }
+
+.app-header { min-height: var(--app-header-height); background: #1a1a1f; color: #fcfcfc; border-bottom: 4px solid var(--brand-blue); }
+.hero-panel { position: relative; overflow: hidden; background: var(--brand-ink); color: var(--brand-paper); }
+.hero-panel::after { content: ''; position: absolute; pointer-events: none; right: -4rem; top: -8rem; width: 30rem; height: 30rem; border-radius: 50%; border: 58px solid #2a63f6; box-shadow: 0 0 0 56px #2b2b31; opacity: .8; }
+.hero-panel > * { position: relative; z-index: 1; }
+.notebook-shell { height: calc(100dvh - var(--app-header-height)); }
+@media (max-width: 640px) {
+  :root { --app-header-height: 112px; }
+  .hero-panel::after { right: -13rem; top: -11rem; opacity: .38; }
 }
 
 @keyframes fade-up {

@@ -5,7 +5,12 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        sans: ['Golos Text', 'Segoe UI', 'sans-serif'],
+        display: ['Russo One', 'Golos Text', 'sans-serif'],
+      },
+      colors: {
+        indigo: { 50: '#eef3ff', 100: '#dce7ff', 200: '#cfdfff', 300: '#a7c0ff', 400: '#749aff', 500: '#1d52da', 600: '#2a63f6', 700: '#1d52da', 800: '#173eab', 900: '#162f70', 950: '#101d43' },
+        neutral: { 50: '#fcfcfc', 100: '#f6f6f6', 200: '#e6e8ed', 300: '#d2d5dd', 400: '#aaa5b0', 500: '#696973', 600: '#53535d', 700: '#44444c', 800: '#38383d', 900: '#2b2b31', 950: '#1a1a1f' },
       },
     },
   },

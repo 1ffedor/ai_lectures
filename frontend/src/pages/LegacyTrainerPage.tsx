@@ -126,7 +126,7 @@ export function LegacyTrainerPage() {
       </Link>
       <div className="mt-3 grid gap-6 lg:grid-cols-[1fr_300px]">
         <div className="min-w-0">
-          <h1 className="mb-2 text-xl font-semibold">Интерактивная модель по фото</h1>
+          <h1 className="mb-3 text-2xl sm:text-3xl">Интерактивная модель по фото</h1>
           <p className="mb-6 text-sm text-neutral-500">
             Загрузи фото лекции — приложение поймёт тему, задаст пару вопросов и соберёт
             работающую интерактивную модель, с которой можно взаимодействовать прямо здесь.

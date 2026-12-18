@@ -1,4 +1,5 @@
 import datetime as dt
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -73,6 +74,14 @@ class BlockUpdate(BaseModel):
     z_index: int | None = None
     semantic: str | None = None
     ocr_text: str | None = None
+
+
+class AnnotationCreate(BaseModel):
+    page: int = Field(ge=0, le=199)
+    tool: Literal['pen', 'line', 'arrow', 'rectangle', 'ellipse']
+    color: str = Field(pattern=r'^#[0-9a-fA-F]{6}$')
+    width: float = Field(ge=1, le=30)
+    points: list[float] = Field(min_length=4, max_length=20000)
 
 
 class LectureDetail(LectureOut):

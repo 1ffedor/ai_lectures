@@ -73,7 +73,7 @@ export function SimulationTrainerPage() {
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-8">
       <Link to="/" className="text-sm text-indigo-600 hover:underline">← Библиотека</Link>
-      <h1 className="mt-3 mb-2 text-xl font-semibold">Интерактивная лаборатория из фото</h1>
+      <h1 className="mt-5 mb-3 text-2xl sm:text-3xl">Интерактивная лаборатория из фото</h1>
       <p className="mb-6 text-sm text-neutral-500">Загрузи фото доски и запусти работающую модель изучаемой темы.</p>
       <div className="mb-4 flex flex-wrap gap-2">
         <button disabled={loading} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">

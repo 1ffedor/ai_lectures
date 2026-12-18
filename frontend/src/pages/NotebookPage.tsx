@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
-import { NotebookCanvas } from '../components/NotebookCanvas'
+import { NotebookCanvas, type Drawing, type DrawTool } from '../components/NotebookCanvas'
 
 const PAPERS = [
   { id: 'blank', label: 'Белая' },
@@ -11,6 +11,11 @@ const PAPERS = [
 ]
 
 const SAVE_DEBOUNCE = 500
+const DRAW_TOOLS: { id: DrawTool; label: string }[] = [
+  { id: 'select', label: 'Выбор' }, { id: 'pen', label: 'Ручка' }, { id: 'line', label: 'Линия' },
+  { id: 'arrow', label: 'Стрелка' }, { id: 'rectangle', label: 'Прямоугольник' },
+  { id: 'ellipse', label: 'Овал' }, { id: 'eraser', label: 'Ластик' },
+]
 
 export function NotebookPage() {
   const { lectureId } = useParams<{ lectureId: string }>()
@@ -22,6 +27,10 @@ export function NotebookPage() {
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const saveTimer = useRef<number | null>(null)
+  const [tool, setTool] = useState<DrawTool>('select')
+  const [color, setColor] = useState('#1a1a1f')
+  const [strokeWidth, setStrokeWidth] = useState(3)
+  const [notice, setNotice] = useState('')
 
   async function load() {
     if (!lectureId) return
@@ -103,6 +112,32 @@ export function NotebookPage() {
     }
   }
 
+  async function saveDrawing(drawing: Drawing) {
+    if (!lectureId) return
+    setSaving(true)
+    try {
+      const block = await api.createAnnotation(lectureId, drawing)
+      setLecture((prev) => prev ? { ...prev, blocks: [...prev.blocks, block] } : prev)
+      setSavedAt(Date.now())
+    } catch (e) {
+      setError((e as Error).message)
+    } finally { setSaving(false) }
+  }
+
+  async function eraseDrawing(id: string) {
+    try {
+      await api.deleteBlock(id)
+      setLecture((prev) => prev ? { ...prev, blocks: prev.blocks.filter((b) => b.id !== id) } : prev)
+      setSelectedId(null)
+      setSavedAt(Date.now())
+    } catch (e) { setError((e as Error).message) }
+  }
+
+  function undoDrawing() {
+    const last = lecture?.blocks.filter((b) => b.page === page && b.block_type === 'annotation').at(-1)
+    if (last) void eraseDrawing(last.id)
+  }
+
   async function undo() {
     if (!lectureId) return
     setSaving(true)
@@ -126,6 +161,20 @@ export function NotebookPage() {
     const updated = await api.updateLecture(lectureId, { page_count: next })
     setLecture({ ...lecture, page_count: updated.page_count })
     setPage(next - 1)
+  }
+
+  async function deduplicate() {
+    if (!lectureId) return
+    setSaving(true)
+    setError('')
+    try {
+      const result = await api.deduplicate(lectureId)
+      setLecture((prev) => prev ? { ...prev, blocks: result.blocks, page_count: result.page_count } : prev)
+      setPage((prev) => Math.min(prev, result.page_count - 1))
+      setNotice(result.changed ? `Повторы убраны: ${result.changed}. Можно отменить изменения.` : 'Совпадающих записей не найдено.')
+      setSavedAt(Date.now())
+    } catch (e) { setError((e as Error).message) }
+    finally { setSaving(false) }
   }
 
   const pages = Math.max(lecture?.page_count ?? 1, 1)
@@ -159,7 +208,7 @@ export function NotebookPage() {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-neutral-200 dark:bg-neutral-950">
+    <div className="notebook-shell flex flex-col bg-neutral-200 dark:bg-neutral-950">
       <header className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-white/80 px-3 py-2 backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/80">
         <Link to="/" className="text-sm text-indigo-600 hover:underline">
           ← Библиотека
@@ -211,6 +260,7 @@ export function NotebookPage() {
           >
             Отменить сканирование
           </button>
+          <button onClick={deduplicate} disabled={saving} className="rounded-lg border border-neutral-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-neutral-700">Убрать повторы</button>
           <Link
             to={`/lectures/${lecture.id}/scan`}
             className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500"
@@ -220,16 +270,37 @@ export function NotebookPage() {
         </div>
       </header>
 
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-neutral-200 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900" aria-label="Инструменты рисования">
+        {DRAW_TOOLS.map((item) => (
+          <button key={item.id} type="button" aria-pressed={tool === item.id} onClick={() => { setTool(item.id); setSelectedId(null) }}
+            className={`rounded-lg px-3 py-2 text-xs font-medium ${tool === item.id ? 'bg-indigo-600 text-white' : 'border border-neutral-200 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'}`}>
+            {item.label}
+          </button>
+        ))}
+        <label className="flex items-center gap-2 text-xs">Цвет <input type="color" aria-label="Цвет рисования" value={color} onChange={(e) => setColor(e.target.value)} className="h-8 w-9 cursor-pointer rounded border border-neutral-200" /></label>
+        <label className="flex items-center gap-1 text-xs">Размер <input type="range" aria-label="Размер линии" min={1} max={20} value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className="w-20 accent-indigo-600" /> {strokeWidth}</label>
+        <button onClick={undoDrawing} className="rounded-lg border border-neutral-200 px-3 py-2 text-xs dark:border-neutral-700">Отменить рисунок</button>
+      </div>
+      {error && <p role="alert" className="bg-red-50 px-3 py-1 text-xs text-red-600">{error}</p>}
+      {notice && <p role="status" className="bg-indigo-50 px-3 py-1 text-xs text-indigo-700 dark:bg-neutral-800 dark:text-indigo-300">{notice}</p>}
+
       <div className="min-h-0 flex-1">
         <NotebookCanvas
           blocks={lecture.blocks}
           paperStyle={lecture.paper_style}
           page={page}
+          pageCount={pages}
+          onPageChange={setPage}
           zoom={zoom}
           selectedId={selectedId}
           onSelect={setSelectedId}
           onMoveBlock={moveBlock}
           onResizeBlock={resizeBlock}
+          tool={tool}
+          color={color}
+          strokeWidth={strokeWidth}
+          onDraw={saveDrawing}
+          onErase={eraseDrawing}
         />
       </div>
 

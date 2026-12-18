@@ -13,6 +13,37 @@ from PIL import Image, ImageDraw, ImageFont
 from app.config import Settings
 
 
+def recognize_board(settings: Settings, jpeg: bytes) -> dict:
+    """Describe the full board and locate its actual written material for scanning."""
+    image = base64.b64encode(jpeg).decode()
+    prompt = (
+        'Распознай учебную доску или страницу тетради целиком. Сохрани в тексте все подписи, числа, '
+        'формулы, заголовки и связи схем для поиска и синхронизации, не исправляй и не дополняй материал. '
+        'Определи один прямоугольник, охватывающий ВСЕ записи, схемы, стрелки и графики с запасом. '
+        'Не включай стену, мебель и внешнюю раму. Координаты bbox [x1,y1,x2,y2] нормализованы '
+        'от 0 до 1000 по ширине и высоте фотографии, с началом в левом верхнем углу. '
+        'Ответ строго JSON: {"bbox":[0,0,1000,1000],"text":"весь распознанный материал"}. '
+        'Если границы не уверенны, оставь весь снимок. Не обрезай ни одной части записи.'
+    )
+    try:
+        response = httpx.post(
+            settings.tokenwave_base_url.rstrip('/') + '/chat/completions',
+            headers={'Authorization': 'Bearer ' + settings.tokenwave_api_key},
+            json={'model': settings.tokenwave_model, 'reasoning_effort': settings.tokenwave_reasoning_effort,
+                  'messages': [{'role': 'user', 'content': [
+                      {'type': 'text', 'text': prompt},
+                      {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + image}},
+                  ]}]}, timeout=150,
+        )
+        response.raise_for_status()
+        raw = response.json()['choices'][0]['message']['content'].strip()
+        result = json.loads(re.sub(r'^```(?:json)?\s*|\s*```$', '', raw))
+        return result if isinstance(result, dict) else {}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError):
+        # A visual facsimile is still useful if the OCR service is unavailable.
+        return {}
+
+
 def generate_sections(settings: Settings, jpeg: bytes) -> list[dict]:
     prompt = (
         "Перенеси материал с фотографии учебной доски в аккуратный электронный конспект на русском. "
@@ -77,15 +108,15 @@ def render_sections(sections: list[dict]) -> list[dict]:
             card = Image.new('RGB', (width, height), '#ffffff')
             draw = ImageDraw.Draw(card)
             draw.rounded_rectangle((1, 1, width - 2, height - 2), 22, fill='#ffffff', outline='#dbe3ee', width=3)
-            draw.rectangle((0, 0, 9, height), fill='#315bf0')
+            draw.rectangle((0, 0, 9, height), fill='#2a63f6')
             for index, line in enumerate(title_lines):
-                draw.text((34, 15 + index * 40), line, font=title_font, fill='#172c53')
+                draw.text((34, 15 + index * 40), line, font=title_font, fill='#1a1a1f')
             draw.line((34, header_h - 8, width - 34, header_h - 8), fill='#e1e7f0', width=2)
             for index, line in enumerate(chunk):
                 top = header_h + index * 42
                 if line.strip().startswith('[') and line.strip().endswith(']'):
-                    draw.rounded_rectangle((27, top, width - 27, top + 39), 8, fill='#e8f0ff')
-                draw.text((40, top + 3), line, font=body_font, fill='#243247')
+                    draw.rounded_rectangle((27, top, width - 27, top + 39), 8, fill='#eef3ff')
+                draw.text((40, top + 3), line, font=body_font, fill='#1a1a1f')
             buffer = io.BytesIO()
             card.save(buffer, format='PNG')
             text = title + '\n' + '\n'.join(chunk)
