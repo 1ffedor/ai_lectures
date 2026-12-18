@@ -1,8 +1,8 @@
-"""Interactive trainer service: board photo -> clarifying questions -> JSON trainer.
+"""Interactive trainer service: board photo -> clarifying questions -> live web app.
 
 The vision model looks at the photo directly (deepseek-flash accepts
-`image_url`). When no key is configured, we return a deterministic demo
-trainer so the flow can be exercised without credentials.
+`image_url`). When no key is configured, we return a deterministic demo app
+so the flow can be exercised without credentials.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from app.services.trainer_prompt import (
     ANALYZE_PROMPT,
     GENERATE_PROMPT,
     normalise_analysis,
-    normalise_config,
+    normalise_app,
     parse_json,
 )
 
@@ -76,59 +76,81 @@ class DeepSeekTrainer:
         )
         data = parse_json(raw) if raw else None
         if data is None:
-            return fallback_config(), "fallback"
-        cfg = normalise_config(data)
-        if not cfg["widgets"]:
-            return fallback_config(), "fallback"
-        return cfg, "llm"
+            return fallback_app(), "fallback"
+        app = normalise_app(data)
+        if app is None:
+            return fallback_app(), "fallback"
+        return app, "llm"
 
 
 def fallback_analysis() -> dict:
     return {
         "topic": "Учебный материал",
-        "summary": "Модель недоступна — показан демо-тренажёр.",
+        "summary": "Модель недоступна — показано демо-приложение.",
         "questions": [],
     }
 
 
-def fallback_config() -> dict:
+def fallback_app() -> dict:
+    """A small working model (counter + state) so the flow works without a key."""
     return {
-        "title": "Демо-тренажёр",
-        "widgets": [
-            {
-                "id": "d1",
-                "type": "diagram",
-                "title": "Обработка прерываний",
-                "nodes": [
-                    {"id": "n1", "label": "Клавиатура", "detail": "irq0", "group": "device"},
-                    {"id": "n2", "label": "IRR", "detail": "Регистр запросов", "group": "controller"},
-                    {"id": "n3", "label": "IMR", "detail": "Регистр маски", "group": "controller"},
-                    {"id": "n4", "label": "ISR", "detail": "Регистр обслуживаемых", "group": "controller"},
-                    {"id": "n5", "label": "МП i8086", "detail": "IF=1", "group": "cpu"},
-                ],
-                "edges": [
-                    {"from": "n1", "to": "n2", "label": "irq0", "style": "line"},
-                    {"from": "n2", "to": "n5", "label": "INT", "style": "line"},
-                    {"from": "n3", "to": "n5", "label": "маска", "style": "dashed"},
-                    {"from": "n4", "to": "n5", "label": "INTA", "style": "line"},
-                ],
-            },
-            {
-                "id": "w1",
-                "type": "quiz",
-                "questions": [
-                    {
-                        "question": "Что такое IRQ?",
-                        "options": ["Линия запроса прерывания", "Регистр памяти", "Тактовый генератор"],
-                        "correct": 0,
-                        "explanation": "IRQ — Interrupt Request, линия запроса прерывания.",
-                    }
-                ],
-            },
-            {
-                "id": "w2",
-                "type": "cards",
-                "cards": [{"front": "IRR", "back": "Регистр запросов прерываний"}],
-            },
-        ],
+        "title": "Демо: интерактивная модель",
+        "description": "Пример управляемой модели состояния: изменяйте значение и наблюдайте результат.",
+        "type": "simulation",
+        "html": """
+<div class="wrap">
+  <h1 id="title">Интерактивная модель</h1>
+  <div class="stage">
+    <div class="grid" id="grid"></div>
+  </div>
+  <div class="controls">
+    <label>Значение: <span id="val">0</span></label>
+    <input id="slider" type="range" min="0" max="10" value="0" step="1">
+    <button id="reset">Сброс</button>
+  </div>
+</div>
+""",
+        "css": """
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0}
+.wrap{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:18px;text-align:center}
+.stage{display:flex;justify-content:center;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(5,24px);gap:6px}
+.cell{width:24px;height:24px;border-radius:4px;background:#1e293b;transition:background .15s}
+.cell.on{background:#6366f1}
+.controls{display:flex;flex-direction:column;gap:8px;align-items:center}
+input[type=range]{width:100%;max-width:300px}
+button{padding:8px 16px;border-radius:8px;border:0;background:#6366f1;color:#fff;font-size:14px}
+""",
+        "javascript": """
+const state = { value: 0, max: 10 };
+const slider = document.getElementById('slider');
+const val = document.getElementById('val');
+const grid = document.getElementById('grid');
+
+for (let i = 0; i < state.max; i++) {
+  const c = document.createElement('div');
+  c.className = 'cell';
+  grid.appendChild(c);
+}
+
+function render() {
+  val.textContent = state.value;
+  slider.value = state.value;
+  [...grid.children].forEach((c, i) => c.classList.toggle('on', i < state.value));
+}
+
+slider.addEventListener('input', (e) => {
+  state.value = Number(e.target.value);
+  render();
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  state.value = 0;
+  render();
+});
+
+render();
+""",
     }

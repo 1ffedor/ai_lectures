@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.db.base import get_db
 from app.models import Trainer, TrainerAttempt
 from app.services.trainer import DeepSeekTrainer
+from app.services.trainer_prompt import build_document
 from app.services.scan import decode_image
 
 router = APIRouter()
@@ -65,7 +66,7 @@ async def trainer_analyze(
 
 @router.post("/api/trainer/{trainer_id}/answer")
 def trainer_answer(trainer_id: str, payload: dict, db: Session = Depends(get_db)):
-    """Answers -> generated JSON trainer config."""
+    """Answers -> generated live web app (html/css/js)."""
     t = _trainer_or_404(db, trainer_id)
     settings = get_settings()
     path = Path(settings.storage_dir) / t.image_path
@@ -79,7 +80,13 @@ def trainer_answer(trainer_id: str, payload: dict, db: Session = Depends(get_db)
     t.status = "ready"
     db.commit()
     db.refresh(t)
-    return {"trainer_id": t.id, "status": t.status, "config": t.config, "source": t.source}
+    return {
+        "trainer_id": t.id,
+        "status": t.status,
+        "app": t.config,
+        "document": build_document(t.config),
+        "source": t.source,
+    }
 
 
 @router.get("/api/trainer/{trainer_id}")
@@ -91,7 +98,8 @@ def trainer_get(trainer_id: str, db: Session = Depends(get_db)):
         "topic": t.topic,
         "summary": t.summary,
         "questions": t.questions,
-        "config": t.config,
+        "app": t.config,
+        "document": build_document(t.config) if t.config else "",
         "source": t.source,
     }
 

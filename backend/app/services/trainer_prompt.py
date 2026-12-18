@@ -1,8 +1,12 @@
 """Prompts + validation for the interactive trainer.
 
-The LLM is a *content* generator: it looks at the board photo (vision model)
-and returns a strict JSON config. The widget types are fixed on our side,
-so nothing executable ever leaves the server.
+Two stages:
+  1. analyze: vision LLM looks at the photo, identifies the topic and asks
+     2-4 clarifying questions (options + free-form answer).
+  2. generate: LLM turns the concept into a *self-contained web app*
+     (vanilla HTML/CSS/JS) that models the studied system: state, engine,
+     renderer, controls, events, reset. The app is rendered in a sandboxed
+     <iframe srcdoc> so the generated code never touches our page.
 """
 
 from __future__ import annotations
@@ -10,70 +14,86 @@ from __future__ import annotations
 import json
 import re
 
-WIDGET_TYPES = ("diagram", "quiz", "match", "order", "cards")
+APP_TYPES = ("simulation", "virtual_lab", "interactive_scheme", "algorithm_visualizer",
+             "math_model", "virtual_device", "sandbox", "step_debugger")
 
-ANALYZE_PROMPT = """Ты — методист, который превращает фотографию учебной доски в интерактивный тренажёр.
+ANALYZE_PROMPT = """Ты — методист, который превращает фотографию учебной доски в интерактивное
+учебное приложение.
 
 Посмотри на фото и сделай две вещи:
-1. Определи тему материала (одно короткое предложение на русском) и что именно на доске (схемы, формулы, таблицы, списки).
-2. Если для хорошего тренажёра тебе чего-то не хватает (непонятно, кому это, что важнее
-   потренировать, нужен ли конкретный формат), придумай 2-4 коротких уточняющих вопроса.
-   У каждого вопроса 2-5 вариантов ответа; пользователь может выбрать вариант или
-   вписать свой. Если на фото всё понятно — можешь задать 0-2 вопроса, не выдумывай лишнего.
+1. Определи тему материала (одно короткое предложение на русском) и что именно на доске
+   (схемы, формулы, таблицы, списки, код, временные диаграммы).
+2. Придумай 2-4 коротких уточняющих вопроса, чтобы приложение подошло пользователю:
+   например, что важнее исследовать, какие параметры задать, какой уровень детализации.
+   У каждого вопроса 2-5 вариантов ответа и возможность вписать свой вариант.
 
-Верни ТОЛЬКО JSON такого вида:
+Верни ТОЛЬКО JSON:
 {
   "topic": "Тема",
   "summary": "Что на доске, в 1-2 предложениях",
   "questions": [
-    {"id": "audience", "question": "...", "options": ["...", "..."], "allow_custom": true},
     {"id": "focus", "question": "...", "options": ["...", "..."], "allow_custom": true}
   ]
 }
-Опции должны быть короткими строками. Вопросы — по-русски, без нумерации. "allow_custom": true
-означает, что пользователь может вписать свой вариант."""
+Вопросы — по-русски, без нумерации. Если всё и так ясно — можешь задать 1-2 вопроса."""
 
-GENERATE_PROMPT = """Ты — методист, который собирает интерактивный тренажёр по фотографии учебной доски.
+GENERATE_PROMPT = """Ты — инженер-методист. Твоя задача — превратить изучаемую концепцию
+с фотографии доски в ПРОГРАММНУЮ МОДЕЛЬ, с которой пользователь может непосредственно
+взаимодействовать.
 
-К фотографии приложены ответы пользователя на уточняющие вопросы. Построй тренажёр по материалу
-на фото и верни ТОЛЬКО JSON:
+НЕ генерируй тесты, опросы, викторины, карточки, списки вопросов или текстовые уроки.
+Пользователь должен управлять работающей системой и видеть результат своих действий.
 
+Архитектура каждого приложения:
+• State: внутреннее состояние моделируемой системы.
+• Engine: математическая или алгоритмическая логика изменения состояния.
+• Renderer: визуальное отображение текущего состояния.
+• Controls: элементы управления системой.
+• Events: обработчики действий пользователя.
+• Reset: восстановление исходного состояния.
+
+Интерфейс должен отображать реальные результаты выполнения программной логики, а не
+заранее подготовленные ответы. Каждое действие пользователя должно изменять состояние
+системы и немедленно обновлять визуальное представление.
+
+Самостоятельно определи наиболее подходящий тип интерактивности по материалу:
+симуляция процесса, виртуальная лаборатория, интерактивная схема, визуализатор алгоритма,
+управляемая математическая модель, виртуальное устройство, интерактивная песочница,
+пошаговый отладчик и т.п.
+
+Примеры:
+- Если материал описывает микропроцессор — создай виртуальный микропроцессор с изменяемыми
+  регистрами, вводом команд, обработкой событий и визуализацией внутренних процессов.
+  Не спрашивай, что будет при выполнении команды — позволь выполнить и увидеть результат.
+- Если материал описывает формулу — создай интерактивную модель с изменяемыми переменными
+  и вычисляемым результатом.
+- Если материал описывает алгоритм — реализуй алгоритм с визуализацией каждого шага.
+
+Технические требования:
+- HTML5, CSS3 и Vanilla JavaScript (без внешних зависимостей, без CDN).
+- При необходимости SVG и Canvas для схем, графиков и анимаций.
+- Код самодостаточный, все элементы управления имеют реализованные обработчики событий.
+- Никаких заглушек, псевдокода, TODO или несуществующих функций.
+- Поддержка мобильных экранов и сенсорного управления.
+- Сохраняй исходные условия учебной задачи и корректность моделируемого процесса.
+
+К фотографии приложены ответы пользователя на уточняющие вопросы — учти их.
+
+Верни ТОЛЬКО валидный JSON такой структуры (без Markdown, без пояснений, без текста
+за пределами JSON):
 {
-  "title": "Короткое название тренажёра",
-  "widgets": [
-    {"id": "d1", "type": "diagram", "title": "Схема", "nodes": [
-      {"id": "n1", "label": "IRR", "detail": "Регистр запросов прерываний", "group": "controller"},
-      {"id": "n2", "label": "Клавиатура", "detail": "irq0", "group": "device"}
-    ], "edges": [
-      {"from": "n2", "to": "n1", "label": "irq0", "style": "line"}
-    ]},
-    {"id": "w1", "type": "quiz", "questions": [
-      {"question": "...", "options": ["..."], "correct": 0, "explanation": "..."}
-    ]},
-    {"id": "w2", "type": "match", "instruction": "...", "pairs": [
-      {"left": "...", "right": "..."}
-    ]},
-    {"id": "w3", "type": "order", "instruction": "...", "items": ["...", "...", "..."]},
-    {"id": "w4", "type": "cards", "cards": [
-      {"front": "термин", "back": "определение"}
-    ]}
-  ]
+  "title": "Название приложения",
+  "description": "Краткое описание возможностей",
+  "type": "simulation",
+  "html": "Полная HTML-разметка содержимого приложения (без <html>/<head>/<body>, только внутренняя разметка)",
+  "css": "Полный CSS-код приложения",
+  "javascript": "Полный исполняемый JavaScript-код приложения"
 }
 
-Правила:
-- Используй ТОЛЬКО эти 5 типов: diagram, quiz, match, order, cards.
-- diagram: ОПИСЫВАЙ структуру схемы с доски как граф. Если на фото есть схема/блок-диаграмма/
-  структура (например IRR/IMR/ISR -> МП, блоки, модули, связанные стрелками) — обязательно
-  сделай diagram ПЕРВЫМ виджетом. Узлы: короткая подпись (2-6 слов), detail — расшифровка.
-  group — опциональная группа (device, controller, cpu, bus, other). edges: from/to — id узлов,
-  label — подпись на стрелке (например irq0, INT, IRQ-маска), style: line | dashed.
-  Только рёбра, которые реально есть на фото! Не выдумывай связи.
-- quiz: 4+ вопросов, у каждого 3-4 варианта, correct — индекс верного (0-3), explanation — 1 предложение.
-- match: 3+ пар, левая и правая части — разные факты.
-- order: 4+ элементов в правильном порядке (хронология, этапы, цикл).
-- cards: 4+ карточек с термином и определением.
-- Контент строго про то, что на фотографии. Если чего-то на фото нет — не придумывай.
-- Никакого текста вокруг JSON, никаких markdown-блоков."""
+Не сокращай код. Все необходимые функции должны быть реализованы полностью.
+Экранируй переводы строк и кавычки корректно, чтобы JSON был валидным.
+Главный критерий качества: пользователь изучает концепцию через управление работающей
+системой, а не через ответы на вопросы."""
 
 
 def _strip_json(text: str) -> str:
@@ -96,110 +116,6 @@ def parse_json(text: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _norm_question(q: dict) -> dict | None:
-    if not isinstance(q, dict):
-        return None
-    text = str(q.get("question") or "").strip()
-    options = [str(o).strip() for o in (q.get("options") or []) if str(o).strip()]
-    if not text or len(options) < 2:
-        return None
-    correct = q.get("correct", 0)
-    if not isinstance(correct, int) or not 0 <= correct < len(options):
-        correct = 0
-    return {
-        "question": text,
-        "options": options,
-        "correct": correct,
-        "explanation": str(q.get("explanation") or "").strip(),
-    }
-
-
-def _norm_diagram(w: dict) -> dict | None:
-    nodes = []
-    seen: set[str] = set()
-    for raw in w.get("nodes") or []:
-        if not isinstance(raw, dict):
-            continue
-        nid = str(raw.get("id") or "").strip()
-        label = str(raw.get("label") or "").strip()
-        if not nid or not label or nid in seen:
-            continue
-        seen.add(nid)
-        nodes.append(
-            {
-                "id": nid,
-                "label": label[:60],
-                "detail": str(raw.get("detail") or "").strip()[:240],
-                "group": str(raw.get("group") or "other").strip()[:24],
-            }
-        )
-    if len(nodes) < 2:
-        return None
-    edges = []
-    for raw in w.get("edges") or []:
-        if not isinstance(raw, dict):
-            continue
-        frm = str(raw.get("from") or "").strip()
-        to = str(raw.get("to") or "").strip()
-        if frm not in seen or to not in seen or frm == to:
-            continue
-        edges.append(
-            {
-                "from": frm,
-                "to": to,
-                "label": str(raw.get("label") or "").strip()[:40],
-                "style": "dashed" if str(raw.get("style") or "").lower() == "dashed" else "line",
-            }
-        )
-    return {
-        "id": str(w.get("id") or f"d{len(nodes)}"),
-        "type": "diagram",
-        "title": str(w.get("title") or "").strip()[:120],
-        "nodes": nodes[:40],
-        "edges": edges[:80],
-    }
-
-
-def _norm_widget(w: dict) -> dict | None:
-    if not isinstance(w, dict):
-        return None
-    wtype = str(w.get("type") or "").lower()
-    wid = str(w.get("id") or f"w{abs(hash(json.dumps(w, sort_keys=True))) % 10000}")
-    if wtype == "diagram":
-        d = _norm_diagram({**w, "id": wid})
-        return d
-    if wtype == "quiz":
-        questions = [n for n in (_norm_question(q) for q in (w.get("questions") or [])) if n]
-        return {"id": wid, "type": "quiz", "questions": questions} if questions else None
-    if wtype == "match":
-        pairs = []
-        for p in w.get("pairs") or []:
-            if isinstance(p, dict) and str(p.get("left") or "").strip() and str(p.get("right") or "").strip():
-                pairs.append({"left": str(p["left"]).strip(), "right": str(p["right"]).strip()})
-        return {"id": wid, "type": "match", "instruction": str(w.get("instruction") or "").strip(), "pairs": pairs} if len(pairs) >= 2 else None
-    if wtype == "order":
-        items = [str(i).strip() for i in (w.get("items") or []) if str(i).strip()]
-        return {"id": wid, "type": "order", "instruction": str(w.get("instruction") or "").strip(), "items": items} if len(items) >= 2 else None
-    if wtype == "cards":
-        cards = []
-        for c in w.get("cards") or []:
-            if isinstance(c, dict) and str(c.get("front") or "").strip() and str(c.get("back") or "").strip():
-                cards.append({"front": str(c["front"]).strip(), "back": str(c["back"]).strip()})
-        return {"id": wid, "type": "cards", "cards": cards} if cards else None
-    return None
-
-
-def normalise_config(data: dict) -> dict:
-    """Keep only well-formed widgets; the frontend renders a fixed set."""
-    widgets = [n for n in (_norm_widget(w) for w in (data.get("widgets") or [])) if n]
-    # diagram is the visual core (scheme from the board): show it first if present
-    widgets.sort(key=lambda w: 0 if w.get("type") == "diagram" else 1)
-    return {
-        "title": str(data.get("title") or "Тренажёр по лекции").strip(),
-        "widgets": widgets[:6],
-    }
-
-
 def normalise_analysis(data: dict) -> dict:
     questions = []
     for q in data.get("questions") or []:
@@ -214,7 +130,6 @@ def normalise_analysis(data: dict) -> dict:
                 "id": str(q.get("id") or f"q{len(questions) + 1}"),
                 "question": text,
                 "options": options[:5],
-                # user can always type their own answer, unless explicitly disabled
                 "allow_custom": bool(q.get("allow_custom", True)),
             }
         )
@@ -223,3 +138,47 @@ def normalise_analysis(data: dict) -> dict:
         "summary": str(data.get("summary") or "").strip(),
         "questions": questions[:4],
     }
+
+
+def normalise_app(data: dict) -> dict | None:
+    """Validate the self-contained app payload. Returns None if unusable."""
+    if not isinstance(data, dict):
+        return None
+    html = str(data.get("html") or "").strip()
+    css = str(data.get("css") or "").strip()
+    js = str(data.get("javascript") or "").strip()
+    if not html or not js:
+        return None
+    app_type = str(data.get("type") or "simulation").strip().lower()
+    if app_type not in APP_TYPES:
+        app_type = "simulation"
+    return {
+        "title": str(data.get("title") or "Интерактивное приложение").strip()[:160],
+        "description": str(data.get("description") or "").strip()[:600],
+        "type": app_type,
+        "html": html,
+        "css": css,
+        "javascript": js,
+    }
+
+
+def build_document(app: dict) -> str:
+    """Assemble the app into a single self-contained HTML document for an iframe."""
+    return (
+        "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        f"<title>{_escape(app.get('title', ''))}</title>"
+        f"<style>{app.get('css', '')}</style></head>"
+        f"<body>{app.get('html', '')}"
+        f"<script>{app.get('javascript', '')}</script></body></html>"
+    )
+
+
+def _escape(text: str) -> str:
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )

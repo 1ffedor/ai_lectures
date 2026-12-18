@@ -7,7 +7,7 @@ import type {
   ScanPreviewResponse,
   TrainerAnalyzeResponse,
   TrainerAnswerResponse,
-  TrainerConfig,
+  TrainerApp,
 } from './types'
 
 const BASE = '/api'
@@ -89,7 +89,7 @@ export const api = {
       body: JSON.stringify({ answers }),
     }),
   getTrainer: (trainerId: string) =>
-    req<{ trainer_id: string; status: string; config: TrainerConfig; topic: string }>(
+    req<{ trainer_id: string; status: string; app: TrainerApp; document: string; topic: string }>(
       `/trainer/${trainerId}`,
     ),
   saveAttempt: (trainerId: string, score: number, total: number) =>
