@@ -27,7 +27,7 @@ function ThemeToggle() {
 
 function SiteHeader() {
   const navClass = ({ isActive }: { isActive: boolean }) =>
-    `whitespace-nowrap rounded-lg px-2.5 py-2 text-xs transition-colors sm:px-3 sm:text-sm ${isActive ? 'bg-indigo-600 text-white' : 'text-neutral-100 hover:bg-neutral-800'}`
+    `whitespace-nowrap rounded-lg px-2.5 py-2 text-xs transition-colors sm:px-3 sm:text-sm ${isActive ? 'bg-brand-primary text-white' : 'text-neutral-100 hover:bg-neutral-800'}`
   return (
     <header className="app-header flex items-center">
       <div className="safe-x mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap sm:px-8">
