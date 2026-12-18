@@ -21,4 +21,6 @@ RUN mkdir -p /data
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Backend is only reachable through the frontend nginx proxy on the docker
+# network, so trust its X-Forwarded-* headers (real client IP in logs).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
