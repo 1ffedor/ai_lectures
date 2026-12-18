@@ -1,0 +1,55 @@
+---
+name: Task
+description: Задача из бэклога BoardSync AI
+title: "chore: "
+labels:
+  - task
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Цель
+      description: Что должно получиться (пользовательский или системный результат).
+      placeholder: Кратко и проверяемо.
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Объём работ
+      description: Конкретные пункты, которые входят в задачу.
+      placeholder:
+        - ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: tests
+    attributes:
+      label: Тесты и проверка
+      description: Какие тесты добавить и как проверить вручную.
+      placeholder: |
+        - backend: pytest ...
+        - frontend: vitest ...
+        - вручную: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: dod
+    attributes:
+      label: Definition of Done
+      placeholder:
+        - PR открыт в main и зелёные тесты
+        - Обновлена документация, если нужно
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Заметки / зависимости
+      placeholder: Зависит от #...
+    validations:
+      required: false
