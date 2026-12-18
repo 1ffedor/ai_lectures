@@ -33,24 +33,38 @@ body,
   height: 100%;
 }
 
+html {
+  /* Keep mobile browsers from inflating text after rotation. */
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   font-family: 'Golos Text', 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
+  /* Avoid horizontal page scroll from wide canvases/toolbars on phones. */
+  overflow-x: hidden;
   @apply bg-neutral-100 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
 }
+
+/* Safe-area helpers for mobile / Telegram Mini App (notches, home indicator). */
+.safe-top { padding-top: env(safe-area-inset-top, 0px); }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.safe-x { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 
 h1, .display-title { font-family: 'Russo One', 'Golos Text', sans-serif; font-weight: 400; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 :where(button, a, input, select, textarea):focus-visible { outline: 2px solid #2a63f6; outline-offset: 3px; }
 
-.app-header { min-height: var(--app-header-height); background: #1a1a1f; color: #fcfcfc; border-bottom: 4px solid var(--brand-blue); }
+.app-header { min-height: var(--app-header-height); background: #1a1a1f; color: #fcfcfc; border-bottom: 4px solid var(--brand-blue); padding-top: env(safe-area-inset-top, 0px); }
+.app-header-nav { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.app-header-nav::-webkit-scrollbar { display: none; }
 .hero-panel { position: relative; overflow: hidden; background: var(--brand-ink); color: var(--brand-paper); }
 .hero-panel::after { content: ''; position: absolute; pointer-events: none; right: -4rem; top: -8rem; width: 30rem; height: 30rem; border-radius: 50%; border: 58px solid #2a63f6; box-shadow: 0 0 0 56px #2b2b31; opacity: .8; }
 .hero-panel > * { position: relative; z-index: 1; }
 .notebook-shell { height: calc(100dvh - var(--app-header-height)); }
 @media (max-width: 640px) {
-  :root { --app-header-height: 112px; }
+  :root { --app-header-height: 104px; }
   .hero-panel::after { right: -13rem; top: -11rem; opacity: .38; }
 }
 

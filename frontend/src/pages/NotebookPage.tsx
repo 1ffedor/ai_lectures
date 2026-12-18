@@ -310,20 +310,30 @@ export function NotebookPage() {
   return (
     <div className="notebook-shell flex flex-col bg-neutral-200 dark:bg-neutral-950">
       <header className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-white/80 px-3 py-2 backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/80">
-        <Link to="/" className="text-sm text-indigo-600 hover:underline">
+        <Link to="/" className="shrink-0 text-sm text-indigo-600 hover:underline">
           ← Библиотека
         </Link>
-        <span className="mx-2 font-medium">{lecture.title}</span>
-        <span className="text-xs text-neutral-400" aria-live="polite">
+        <span className="min-w-0 flex-1 truncate font-medium sm:flex-none">{lecture.title}</span>
+        <span className="shrink-0 text-xs text-neutral-400" aria-live="polite">
           {saving ? 'сохранение…' : savedAt ? 'сохранено' : ''}
         </span>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        {/* On phones the toolbar scrolls horizontally instead of wrapping
+            into a tall block that steals canvas space. */}
+        <div className="order-last flex w-full items-center gap-2 overflow-x-auto pb-0.5 lg:order-none lg:ml-auto lg:w-auto lg:flex-wrap lg:overflow-visible lg:pb-0">
+          <button
+            type="button"
+            onClick={() => setInspectorOpen(!inspectorOpen)}
+            aria-label={inspectorOpen ? 'Скрыть панель' : 'Открыть панель инструментов'}
+            className="shrink-0 rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700 lg:hidden"
+          >
+            Панель
+          </button>
           <select
             value={lecture.paper_style}
             onChange={(e) => setPaper(e.target.value)}
             aria-label="Тип бумаги"
-            className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-800"
+            className="shrink-0 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-800"
           >
             {PAPERS.map((p) => (
               <option key={p.id} value={p.id}>
@@ -331,7 +341,7 @@ export function NotebookPage() {
               </option>
             ))}
           </select>
-          <div className="flex items-center gap-0.5 rounded-lg border border-neutral-200 p-0.5 dark:border-neutral-700" role="group" aria-label="Стиль отображения конспекта">
+          <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-neutral-200 p-0.5 dark:border-neutral-700" role="group" aria-label="Стиль отображения конспекта">
             {VIEW_STYLES.map((item) => (
               <button
                 key={item.id}
@@ -346,7 +356,7 @@ export function NotebookPage() {
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
               className="rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700"
@@ -363,14 +373,14 @@ export function NotebookPage() {
               +
             </button>
           </div>
-          <Button variant="ghost" size="sm" onClick={undo} disabled={saving} title="Отменить последнее сканирование">Отменить сканирование</Button>
-          <Button variant="ghost" size="sm" onClick={deduplicate} disabled={saving}>Убрать повторы</Button>
-          <Link to={`/lectures/${lecture.id}/trainers`} className="rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700">Тренажёры</Link>
+          <Button variant="ghost" size="sm" onClick={undo} disabled={saving} title="Отменить последнее сканирование" className="shrink-0 whitespace-nowrap">Отменить сканирование</Button>
+          <Button variant="ghost" size="sm" onClick={deduplicate} disabled={saving} className="shrink-0 whitespace-nowrap">Убрать повторы</Button>
+          <Link to={`/lectures/${lecture.id}/trainers`} className="shrink-0 whitespace-nowrap rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700">Тренажёры</Link>
           <a href={notebookPdfUrl(lecture.id)} download={`${lecture.title}.pdf`} aria-disabled={saving}
-            onClick={(event) => { if (saving) event.preventDefault() }} className={`rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 ${saving ? 'opacity-50' : ''}`}>Скачать PDF</a>
+            onClick={(event) => { if (saving) event.preventDefault() }} className={`shrink-0 whitespace-nowrap rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 ${saving ? 'opacity-50' : ''}`}>Скачать PDF</a>
           <Link
             to={`/lectures/${lecture.id}/scan`}
-            className="rounded-xl bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500"
+            className="shrink-0 whitespace-nowrap rounded-xl bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500"
           >
             Сканировать ещё
           </Link>
@@ -434,11 +444,11 @@ export function NotebookPage() {
         </Inspector>
       </div>
 
-      <footer className="flex items-center justify-center gap-3 bg-white/80 px-3 py-2 text-xs shadow backdrop-blur dark:bg-neutral-900/80">
+      <footer className="safe-bottom flex items-center justify-center gap-2 bg-white/80 px-3 py-2 text-xs shadow backdrop-blur dark:bg-neutral-900/80 sm:gap-3">
         <button
           onClick={() => setPage((p) => Math.max(0, p - 1))}
           disabled={page === 0}
-          className="rounded px-2 py-1 disabled:opacity-30"
+          className="rounded px-3 py-2 disabled:opacity-30 sm:px-2 sm:py-1"
         >
           ←
         </button>
@@ -449,13 +459,13 @@ export function NotebookPage() {
         <button
           onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}
           disabled={page >= pages - 1}
-          className="rounded px-2 py-1 disabled:opacity-30"
+          className="rounded px-3 py-2 disabled:opacity-30 sm:px-2 sm:py-1"
         >
           →
         </button>
         <button
           onClick={addPage}
-          className="rounded border border-neutral-200 px-2 py-1 text-neutral-600 hover:border-indigo-400 dark:border-neutral-700 dark:text-neutral-300"
+          className="rounded border border-neutral-200 px-2 py-2 text-neutral-600 hover:border-indigo-400 dark:border-neutral-700 dark:text-neutral-300 sm:py-1"
         >
           + страница
         </button>

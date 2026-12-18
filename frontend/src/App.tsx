@@ -17,7 +17,7 @@ function ThemeToggle() {
       onClick={toggle}
       title={dark ? 'Светлая тема' : 'Тёмная тема'}
       aria-label={dark ? 'Светлая тема' : 'Тёмная тема'}
-      className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-neutral-700 text-sm text-white hover:bg-neutral-800"
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-neutral-700 text-sm text-white hover:bg-neutral-800 sm:h-10 sm:w-10"
     >
       {dark ? '☀️' : '🌙'}
     </button>
@@ -26,15 +26,15 @@ function ThemeToggle() {
 
 function SiteHeader() {
   const navClass = ({ isActive }: { isActive: boolean }) =>
-    `rounded-lg px-2 py-2 text-xs transition-colors sm:px-3 sm:text-sm ${isActive ? 'bg-indigo-600 text-white' : 'text-neutral-100 hover:bg-neutral-800'}`
+    `whitespace-nowrap rounded-lg px-2.5 py-2 text-xs transition-colors sm:px-3 sm:text-sm ${isActive ? 'bg-indigo-600 text-white' : 'text-neutral-100 hover:bg-neutral-800'}`
   return (
     <header className="app-header flex items-center">
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap sm:px-8">
+      <div className="safe-x mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap sm:px-8">
         <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label="BoardSync AI">
           <img src="/iu3-logo.webp" alt="" width={28} height={28} className="h-7 w-7" aria-hidden="true" />
-          <span className="display-title text-xl tracking-tight text-white sm:text-2xl">Board Sync AI</span>
+          <span className="display-title whitespace-nowrap text-lg tracking-tight text-white sm:text-2xl">Board Sync AI</span>
         </Link>
-        <nav className="order-3 flex w-full gap-1 sm:order-none sm:w-auto" aria-label="Основное меню">
+        <nav className="app-header-nav order-3 flex w-full gap-1 sm:order-none sm:w-auto" aria-label="Основное меню">
           <NavLink end to="/" className={navClass}>Библиотека</NavLink>
           <NavLink to="/trainer" className={navClass}>Тренажёр</NavLink>
           <NavLink to="/trainers" className={navClass}>Мои тренажёры</NavLink>
@@ -53,7 +53,7 @@ function SiteHeader() {
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Сайт кафедры ИУ-3 (откроется в новой вкладке)"
-            className="grid h-10 w-10 place-items-center rounded-full border border-neutral-700 text-xs text-white hover:bg-neutral-800 sm:hidden"
+            className="grid h-11 w-11 place-items-center rounded-full border border-neutral-700 text-xs text-white hover:bg-neutral-800 sm:hidden"
           >
             ИУ-3
           </a>

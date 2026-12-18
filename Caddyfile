@@ -1,0 +1,12 @@
+{
+	email {$ACME_EMAIL}
+}
+
+# Production: DOMAIN=board.example.com -> automatic HTTPS via Let's Encrypt
+# (Caddy keeps certificates in the caddy_data volume, binds :80 for the ACME
+# HTTP-01 challenge and redirects HTTP to HTTPS).
+# Dev / local: DOMAIN empty -> plain HTTP on :80, no TLS.
+{$DOMAIN:http://:80} {
+	encode zstd gzip
+	reverse_proxy frontend:80
+}

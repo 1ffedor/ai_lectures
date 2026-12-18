@@ -119,10 +119,10 @@ export function LibraryPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10 animate-fade-up">
-      <section className="hero-panel mb-8 rounded-card px-6 py-8 sm:px-10 sm:py-10">
+      <section className="hero-panel mb-8 rounded-card px-5 py-7 sm:px-10 sm:py-10">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div className="max-w-xl">
-            <h1 className="mb-3 text-3xl leading-tight sm:text-[40px]">Учебная библиотека</h1>
+            <h1 className="mb-3 text-2xl leading-tight sm:text-[40px]">Учебная библиотека</h1>
             <p className="max-w-md text-base leading-relaxed text-neutral-200">Сохраняйте лекции с доски, создавайте конспекты и интерактивные модели по фотографии.</p>
           </div>
           <Link
@@ -146,7 +146,7 @@ export function LibraryPage() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Поиск по дисциплинам и лекциям…"
           aria-label="Поиск по дисциплинам и лекциям"
-          className="min-w-[200px] flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-900"
+          className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-900"
         />
       </div>
 
