@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.duration/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Env & secrets
+.env
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# Data / artifacts
+*.db
+*.sqlite
+*.sqlite3
+backend/data/
+backend/uploads/
+backend/storage/
+backend/.cache/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
