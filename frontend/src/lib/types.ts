@@ -65,6 +65,29 @@ export type TrainerQuestion = {
   id: string
   question: string
   options: string[]
+  allow_custom?: boolean
+}
+
+export type DiagramNode = {
+  id: string
+  label: string
+  detail?: string
+  group?: string
+}
+
+export type DiagramEdge = {
+  from: string
+  to: string
+  label?: string
+  style?: 'line' | 'dashed'
+}
+
+export type DiagramWidget = {
+  id: string
+  type: 'diagram'
+  title?: string
+  nodes: DiagramNode[]
+  edges: DiagramEdge[]
 }
 
 export type QuizQuestion = {
@@ -87,7 +110,7 @@ export type CardsWidget = {
   type: 'cards'
   cards: { front: string; back: string }[]
 }
-export type TrainerWidget = QuizWidget | MatchWidget | OrderWidget | CardsWidget
+export type TrainerWidget = DiagramWidget | QuizWidget | MatchWidget | OrderWidget | CardsWidget
 
 export type TrainerConfig = { title: string; widgets: TrainerWidget[] }
 

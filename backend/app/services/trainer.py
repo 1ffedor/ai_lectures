@@ -96,6 +96,24 @@ def fallback_config() -> dict:
         "title": "Демо-тренажёр",
         "widgets": [
             {
+                "id": "d1",
+                "type": "diagram",
+                "title": "Обработка прерываний",
+                "nodes": [
+                    {"id": "n1", "label": "Клавиатура", "detail": "irq0", "group": "device"},
+                    {"id": "n2", "label": "IRR", "detail": "Регистр запросов", "group": "controller"},
+                    {"id": "n3", "label": "IMR", "detail": "Регистр маски", "group": "controller"},
+                    {"id": "n4", "label": "ISR", "detail": "Регистр обслуживаемых", "group": "controller"},
+                    {"id": "n5", "label": "МП i8086", "detail": "IF=1", "group": "cpu"},
+                ],
+                "edges": [
+                    {"from": "n1", "to": "n2", "label": "irq0", "style": "line"},
+                    {"from": "n2", "to": "n5", "label": "INT", "style": "line"},
+                    {"from": "n3", "to": "n5", "label": "маска", "style": "dashed"},
+                    {"from": "n4", "to": "n5", "label": "INTA", "style": "line"},
+                ],
+            },
+            {
                 "id": "w1",
                 "type": "quiz",
                 "questions": [

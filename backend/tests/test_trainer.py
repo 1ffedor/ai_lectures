@@ -154,3 +154,59 @@ def test_normalise_analysis_caps_questions():
     )
     assert len(res["questions"]) <= 4
     assert res["topic"] == "T"
+
+
+def test_normalise_diagram_drops_bad_edges_and_orders_first():
+    cfg = normalise_config(
+        {
+            "title": "T",
+            "widgets": [
+                {"type": "quiz", "questions": [{"question": "Q?", "options": ["a", "b"], "correct": 0}]},
+                {
+                    "type": "diagram",
+                    "title": "Схема",
+                    "nodes": [
+                        {"id": "irr", "label": "IRR", "detail": "Регистр запросов", "group": "controller"},
+                        {"id": "cpu", "label": "МП i8086"},
+                    ],
+                    "edges": [
+                        {"from": "irr", "to": "cpu", "label": "INT"},
+                        {"from": "irr", "to": "ghost"},  # unknown node -> dropped
+                        {"from": "cpu", "to": "cpu"},  # self loop -> dropped
+                    ],
+                },
+            ],
+        }
+    )
+    assert cfg["widgets"][0]["type"] == "diagram", "diagram must come first"
+    d = cfg["widgets"][0]
+    assert len(d["nodes"]) == 2
+    assert len(d["edges"]) == 1
+    assert d["edges"][0]["from"] == "irr" and d["edges"][0]["to"] == "cpu"
+
+
+def test_diagram_needs_at_least_two_nodes():
+    cfg = normalise_config({"title": "T", "widgets": [{"type": "diagram", "nodes": [{"id": "a", "label": "A"}]}]})
+    assert cfg["widgets"] == []
+
+
+def test_analysis_questions_allow_custom():
+    res = normalise_analysis(
+        {
+            "topic": "T",
+            "questions": [
+                {"id": "a", "question": "Q?", "options": ["x", "y"]},
+                {"id": "b", "question": "Q2?", "options": ["x"], "allow_custom": False},
+            ],
+        }
+    )
+    assert res["questions"][0]["allow_custom"] is True
+    assert res["questions"][1]["allow_custom"] is False
+
+
+def test_fallback_config_has_diagram():
+    from app.services.trainer import fallback_config
+
+    cfg = normalise_config(fallback_config())
+    assert cfg["widgets"][0]["type"] == "diagram"
+    assert len(cfg["widgets"][0]["nodes"]) >= 2
