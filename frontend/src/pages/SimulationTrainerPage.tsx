@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { SimulationHost } from '../components/SimulationHost'
+import { useClipboardImage } from '../lib/useClipboardImage'
 
 type Simulation = { trainer_id: string; title: string; html: string }
 
@@ -36,9 +38,8 @@ export function SimulationTrainerPage() {
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
-  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    if (!f) return
+  function acceptPhoto(f: File) {
+    if (preview) URL.revokeObjectURL(preview)
     setFile(f)
     setPreview(URL.createObjectURL(f))
     setSimulation(null)
@@ -46,6 +47,13 @@ export function SimulationTrainerPage() {
     setError('')
     setShowCode(false)
   }
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    if (f) acceptPhoto(f)
+  }
+
+  useClipboardImage(acceptPhoto, !loading)
 
   async function generate() {
     if (!file) return
@@ -80,6 +88,7 @@ export function SimulationTrainerPage() {
         <button disabled={loading} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">
           {file ? 'Выбрать другое фото' : 'Выбрать фото'}
         </button>
+        <span className="hidden self-center text-xs text-neutral-400 sm:inline">или Ctrl+V (вставьте фото из буфера)</span>
         <input ref={inputRef} type="file" accept="image/*" onChange={onPick} className="hidden" />
         {file && <button onClick={generate} disabled={loading} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
           {loading ? 'Генерируем приложение…' : 'Сделать тренажёр'}
@@ -101,7 +110,7 @@ export function SimulationTrainerPage() {
             <button onClick={download} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white">Скачать HTML</button>
           </div>
         </div>
-        <iframe key={simulation.trainer_id + '-' + reset} title="Интерактивная симуляция" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={isolatedHtml(simulation.html)} className="block w-full rounded-xl border border-neutral-200 bg-white" style={{ height: 'max(760px, 85vh)' }} />
+        <SimulationHost html={simulation.html} resetKey={reset} />
         {showCode && <textarea readOnly aria-label="Исходный код приложения" value={simulation.html} className="h-72 w-full rounded-xl border p-3 font-mono text-xs" />}
       </section>}
     </div>
