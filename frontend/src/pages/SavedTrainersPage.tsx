@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, trainerImageUrl } from '../lib/api'
 import type { SavedTrainer } from '../lib/types'
+import { Button, buttonClass } from '../components/ui/Button'
+import { Modal } from '../components/ui/Modal'
+import { EmptyState } from '../components/ui/EmptyState'
+import { SkeletonList } from '../components/ui/Skeleton'
 
 export function SavedTrainersPage() {
   const { lectureId } = useParams<{ lectureId?: string }>()
@@ -45,12 +49,15 @@ export function SavedTrainersPage() {
         </div>
         <Link to={createPath} className="rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white hover:bg-indigo-500">+ Создать тренажёр</Link>
       </header>
-      {loading && <p className="text-sm text-neutral-500">Загрузка…</p>}
+      {loading && <SkeletonList rows={3} />}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-600">{error}</p>}
-      {!loading && !error && !trainers.length && <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
-        <p className="mb-4 text-neutral-500">Пока нет сохранённых тренажёров.</p>
-        <Link to={createPath} className="text-sm font-medium text-indigo-600">Создать из фотографии →</Link>
-      </div>}
+      {!loading && !error && !trainers.length && (
+        <EmptyState
+          title="Пока нет сохранённых тренажёров"
+          description="Создайте тренажёр из фотографии доски — он появится здесь."
+          action={<Link to={createPath} className={buttonClass('primary', 'md')}>Создать из фотографии →</Link>}
+        />
+      )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {trainers.map((trainer) => (
           <article key={trainer.trainer_id} className="overflow-hidden rounded-2xl border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900">
@@ -59,24 +66,27 @@ export function SavedTrainersPage() {
               <p className="text-xs text-neutral-500">{new Date(trainer.created_at).toLocaleDateString('ru-RU')}</p>
               <h2 className="text-lg font-semibold">{trainer.title}</h2>
               <div className="flex flex-wrap gap-2">
-                <Link to={`${trainer.lecture_id ? `/trainer/${trainer.lecture_id}` : '/trainer'}?simulation=${trainer.trainer_id}`} className="inline-flex rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500">Открыть тренажёр →</Link>
-                <button onClick={() => { setError(''); setDeleteTarget(trainer) }} aria-label={`Удалить тренажёр ${trainer.title}`} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-300">Удалить</button>
+                <Link to={`${trainer.lecture_id ? `/trainer/${trainer.lecture_id}` : '/trainer'}?simulation=${trainer.trainer_id}`} className={buttonClass('primary', 'md')}>Открыть тренажёр →</Link>
+                <Button variant="danger" size="md" onClick={() => { setError(''); setDeleteTarget(trainer) }} aria-label={`Удалить тренажёр ${trainer.title}`}>Удалить</Button>
               </div>
             </div>
           </article>
         ))}
       </div>
-      {deleteTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <section role="dialog" aria-modal="true" aria-labelledby="delete-trainer-title" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-neutral-900">
-          <h2 id="delete-trainer-title" className="mb-2 text-lg font-semibold">Удалить тренажёр?</h2>
-          <p className="mb-5 text-sm text-neutral-500">«{deleteTarget.title}» будет удалён из сохранённых тренажёров.</p>
-          {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <button autoFocus disabled={deleting} onClick={() => setDeleteTarget(null)} className="rounded-lg border border-neutral-200 px-4 py-2 text-sm">Отмена</button>
-            <button disabled={deleting} onClick={confirmDelete} className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white disabled:opacity-50">{deleting ? 'Удаляю…' : 'Удалить тренажёр'}</button>
-          </div>
-        </section>
-      </div>}
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="Удалить тренажёр?"
+        onClose={() => { if (!deleting) setDeleteTarget(null) }}
+        footer={
+          <>
+            <Button variant="secondary" autoFocus disabled={deleting} onClick={() => setDeleteTarget(null)}>Отмена</Button>
+            <Button variant="danger" disabled={deleting} onClick={confirmDelete}>{deleting ? 'Удаляю…' : 'Удалить тренажёр'}</Button>
+          </>
+        }
+      >
+        {deleteTarget && `«${deleteTarget.title}» будет удалён из сохранённых тренажёров.`}
+        {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+      </Modal>
     </div>
   )
 }

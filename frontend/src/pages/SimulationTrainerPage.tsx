@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { useClipboardImage } from '../lib/useClipboardImage'
 
 type Simulation = { trainer_id: string; title: string; html: string }
 
@@ -36,9 +37,8 @@ export function SimulationTrainerPage() {
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
-  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    if (!f) return
+  function acceptPhoto(f: File) {
+    if (preview) URL.revokeObjectURL(preview)
     setFile(f)
     setPreview(URL.createObjectURL(f))
     setSimulation(null)
@@ -46,6 +46,13 @@ export function SimulationTrainerPage() {
     setError('')
     setShowCode(false)
   }
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    if (f) acceptPhoto(f)
+  }
+
+  useClipboardImage(acceptPhoto, !loading)
 
   async function generate() {
     if (!file) return
@@ -80,6 +87,7 @@ export function SimulationTrainerPage() {
         <button disabled={loading} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">
           {file ? 'Выбрать другое фото' : 'Выбрать фото'}
         </button>
+        <span className="hidden self-center text-xs text-neutral-400 sm:inline">или Ctrl+V (вставьте фото из буфера)</span>
         <input ref={inputRef} type="file" accept="image/*" onChange={onPick} className="hidden" />
         {file && <button onClick={generate} disabled={loading} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
           {loading ? 'Генерируем приложение…' : 'Сделать тренажёр'}

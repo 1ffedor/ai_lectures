@@ -7,6 +7,7 @@ import type {
   TrainerQuestion,
 } from '../lib/types'
 import { AppHost } from '../components/trainer/AppHost'
+import { useClipboardImage } from '../lib/useClipboardImage'
 
 type Phase = 'pick' | 'questions' | 'app'
 
@@ -53,9 +54,7 @@ export function LegacyTrainerPage() {
     logEndRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [logs, loading])
 
-  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    if (!f) return
+  function acceptPhoto(f: File) {
     if (preview) URL.revokeObjectURL(preview)
     setFile(f)
     setPreview(URL.createObjectURL(f))
@@ -65,6 +64,16 @@ export function LegacyTrainerPage() {
     setError('')
     setLogs([{ time: nowLabel(), text: `Выбрано фото: ${f.name} (${Math.round(f.size / 1024)} КБ)` }])
   }
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    if (f) acceptPhoto(f)
+  }
+
+  useClipboardImage((f) => {
+    log(`Фото вставлено из буфера: ${f.name} (${Math.round(f.size / 1024)} КБ)`)
+    acceptPhoto(f)
+  }, !loading)
 
   async function analyze() {
     if (!file) return
@@ -140,6 +149,7 @@ export function LegacyTrainerPage() {
             >
               {file ? 'Выбрать другое фото' : 'Выбрать фото'}
             </button>
+            <span className="hidden text-xs text-neutral-400 sm:inline">или Ctrl+V (вставьте фото из буфера)</span>
             {models.length > 0 && (
               <label className="flex items-center gap-1.5 text-xs text-neutral-500">
                 Модель

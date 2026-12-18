@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, scanPreviewUrl } from '../lib/api'
 import type { PlanItem, ScanPreviewResponse, SyncAction } from '../lib/types'
+import { useClipboardImage } from '../lib/useClipboardImage'
 
 const ACTION_LABEL: Record<string, string> = {
   add: 'Добавить',
@@ -41,9 +42,7 @@ export function ScanPage() {
     }
   }, [preview])
 
-  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    if (!f) return
+  function acceptPhoto(f: File) {
     if (preview) URL.revokeObjectURL(preview)
     setFile(f)
     setPreview(URL.createObjectURL(f))
@@ -53,6 +52,13 @@ export function ScanPage() {
     setError('')
     setReviewed(false)
   }
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    if (f) acceptPhoto(f)
+  }
+
+  useClipboardImage(acceptPhoto, !loading)
 
   async function analyse() {
     if (!file || !lectureId) return
@@ -131,6 +137,7 @@ export function ScanPage() {
         >
           {file ? 'Выбрать другое фото' : 'Выбрать фото'}
         </button>
+        <span className="self-center text-xs text-neutral-400">или Ctrl+V (вставьте фото из буфера)</span>
         <input
           ref={inputRef}
           type="file"

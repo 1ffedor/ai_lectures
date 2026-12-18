@@ -1,7 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { Discipline, Lecture } from '../lib/types'
+import { Button, buttonClass } from '../components/ui/Button'
+import { Modal } from '../components/ui/Modal'
+import { EmptyState } from '../components/ui/EmptyState'
+import { SkeletonList } from '../components/ui/Skeleton'
+import { useToast } from '../components/ui/Toast'
+import { usePageTitle } from '../lib/useTheme'
 
 type DeleteTarget = { kind: 'lecture'; item: Lecture } | { kind: 'discipline'; item: Discipline }
 
@@ -16,6 +22,9 @@ export function LibraryPage() {
   const [creatingLecture, setCreatingLecture] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [query, setQuery] = useState('')
+  const toast = useToast()
+  usePageTitle('Учебная библиотека')
 
   async function refresh() {
     try {
@@ -41,9 +50,14 @@ export function LibraryPage() {
   async function addDiscipline(e: React.FormEvent) {
     e.preventDefault()
     if (!title.trim()) return
-    await api.createDiscipline(title.trim())
-    setTitle('')
-    refresh()
+    try {
+      await api.createDiscipline(title.trim())
+      setTitle('')
+      await refresh()
+      toast('Дисциплина добавлена', 'success')
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }
 
   function openLectureForm(d: Discipline) {
@@ -61,6 +75,7 @@ export function LibraryPage() {
       await api.createLecture(d.id, name)
       setLectureDiscipline(null)
       await refresh()
+      toast('Лекция создана', 'success')
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -85,65 +100,107 @@ export function LibraryPage() {
       }
       setDeleteTarget(null)
       setError('')
+      toast('Удалено', 'success')
     } catch (e) { setError((e as Error).message) }
     finally { setDeleting(false) }
   }
 
+  // Filter disciplines/lectures by the search query.
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return disciplines.map((d) => ({ discipline: d, lectures: lectures[d.id] ?? [] }))
+    return disciplines
+      .map((d) => ({
+        discipline: d,
+        lectures: (lectures[d.id] ?? []).filter((lec) => lec.title.toLowerCase().includes(q)),
+      }))
+      .filter((row) => row.discipline.title.toLowerCase().includes(q) || row.lectures.length > 0)
+  }, [disciplines, lectures, query])
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10 animate-fade-up">
-      <section className="hero-panel mb-8 rounded-[24px] px-6 py-9 sm:px-10 sm:py-12">
-        <div className="max-w-xl">
-          <h1 className="mb-4 text-3xl leading-tight sm:text-[44px]">Учебная библиотека</h1>
-          <p className="mb-7 max-w-md text-base leading-relaxed text-neutral-200">Сохраняйте лекции с доски, создавайте конспекты и интерактивные модели по фотографии.</p>
-        <Link
-          to="/trainer"
-          className="inline-flex items-center gap-3 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-medium text-white hover:bg-indigo-500"
-        >
-          Тренажёр из фото <span aria-hidden="true">→</span>
-        </Link>
+      <section className="hero-panel mb-8 rounded-card px-6 py-8 sm:px-10 sm:py-10">
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <div className="max-w-xl">
+            <h1 className="mb-3 text-3xl leading-tight sm:text-[40px]">Учебная библиотека</h1>
+            <p className="max-w-md text-base leading-relaxed text-neutral-200">Сохраняйте лекции с доски, создавайте конспекты и интерактивные модели по фотографии.</p>
+          </div>
+          <Link
+            to="/trainer"
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-medium text-white hover:bg-indigo-500"
+          >
+            Тренажёр из фото <span aria-hidden="true">→</span>
+          </Link>
         </div>
       </section>
 
-      <div className="mb-5 flex items-center justify-between gap-4">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <h2 className="display-title text-xl sm:text-2xl">Мои дисциплины</h2>
         <span className="text-sm text-neutral-500">{disciplines.length} всего</span>
       </div>
-      <form onSubmit={addDiscipline} className="mb-6 flex gap-2 rounded-2xl border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900">
+
+      <div className="mb-5 flex flex-wrap gap-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Поиск по дисциплинам и лекциям…"
+          aria-label="Поиск по дисциплинам и лекциям"
+          className="min-w-[200px] flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-900"
+        />
+      </div>
+
+      <form onSubmit={addDiscipline} className="mb-6 flex gap-2 rounded-card border border-brand-border-light bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Новая дисциплина, например «Математический анализ»"
-          className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-950"
+          className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-950"
         />
-        <button className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500">
-          Добавить
-        </button>
+        <Button type="submit" variant="primary">Добавить</Button>
       </form>
 
-      {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
-      {loading && <p className="text-sm text-neutral-500">Загрузка…</p>}
+      {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
+
+      {loading && <SkeletonList rows={3} />}
+
+      {!loading && disciplines.length === 0 && (
+        <EmptyState
+          title="Пока пусто"
+          description="Создайте первую дисциплину, добавьте лекцию и загрузите фото доски — конспект соберётся автоматически."
+        />
+      )}
+
+      {!loading && disciplines.length > 0 && filtered.length === 0 && (
+        <EmptyState title="Ничего не найдено" description="Попробуйте изменить поисковый запрос." />
+      )}
 
       <div className="space-y-4">
-        {disciplines.map((d) => (
+        {filtered.map(({ discipline: d, lectures: items }) => (
           <section
             key={d.id}
-            className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900 sm:p-6"
+            className="rounded-card border border-brand-border-light bg-white p-5 transition-shadow hover:shadow-sm dark:border-neutral-800 dark:bg-neutral-900 sm:p-6"
           >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">{d.title}</h2>
               <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => openLectureForm(d)}
-                disabled={creatingLecture}
-                className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-neutral-800"
-              >
-                + лекция
-              </button>
-              <button type="button" disabled={creatingLecture} onClick={() => { setError(''); setDeleteTarget({ kind: 'discipline', item: d }) }}
-                aria-label={`Удалить дисциплину ${d.title}`} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300">
-                Удалить дисциплину
-              </button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => openLectureForm(d)}
+                  disabled={creatingLecture}
+                >
+                  + лекция
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={creatingLecture}
+                  onClick={() => { setError(''); setDeleteTarget({ kind: 'discipline', item: d }) }}
+                  aria-label={`Удалить дисциплину ${d.title}`}
+                >
+                  Удалить дисциплину
+                </Button>
               </div>
             </div>
             {lectureDiscipline === d.id && (
@@ -156,16 +213,16 @@ export function LibraryPage() {
                   disabled={creatingLecture}
                   className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-900"
                 />
-                <button type="submit" disabled={creatingLecture || !lectureTitle.trim()} className="rounded-xl bg-indigo-600 px-3 py-2 text-sm text-white disabled:opacity-50">
+                <Button type="submit" variant="primary" size="sm" disabled={creatingLecture || !lectureTitle.trim()}>
                   {creatingLecture ? 'Создаём…' : 'Создать'}
-                </button>
-                <button type="button" disabled={creatingLecture} onClick={() => setLectureDiscipline(null)} className="rounded-xl px-3 py-2 text-sm text-neutral-500">
+                </Button>
+                <Button variant="ghost" size="sm" disabled={creatingLecture} onClick={() => setLectureDiscipline(null)}>
                   Отмена
-                </button>
+                </Button>
               </form>
             )}
             <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
-              {(lectures[d.id] ?? []).map((lec) => (
+              {items.map((lec) => (
                 <li key={lec.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <Link
                     to={`/lectures/${lec.id}`}
@@ -173,56 +230,48 @@ export function LibraryPage() {
                   >
                     {lec.title}
                   </Link>
-                  <div className="flex flex-wrap gap-2">
-                    <Link
-                      to={`/lectures/${lec.id}/scan`}
-                      className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700"
+                  <div className="flex flex-wrap gap-1.5">
+                    <Link to={`/lectures/${lec.id}/scan`} className={buttonClass('secondary', 'sm')}>Сканировать</Link>
+                    <Link to={`/lectures/${lec.id}/notebook`} className={buttonClass('secondary', 'sm')}>Тетрадь</Link>
+                    <Link to={`/trainer/${lec.id}`} className={buttonClass('secondary', 'sm')}>Тренажёр</Link>
+                    <Link to={`/lectures/${lec.id}/trainers`} className={buttonClass('ghost', 'sm')}>Сохранённые</Link>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => { setError(''); setDeleteTarget({ kind: 'lecture', item: lec }) }}
+                      aria-label={`Удалить лекцию ${lec.title}`}
                     >
-                      Сканировать
-                    </Link>
-                    <Link
-                      to={`/lectures/${lec.id}/notebook`}
-                      className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700"
-                    >
-                      Тетрадь
-                    </Link>
-                    <Link
-                      to={`/trainer/${lec.id}`}
-                      className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700"
-                    >
-                      Тренажёр
-                    </Link>
-                    <Link to={`/lectures/${lec.id}/trainers`} className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700">Сохранённые</Link>
-                    <button type="button" onClick={() => { setError(''); setDeleteTarget({ kind: 'lecture', item: lec }) }} aria-label={`Удалить лекцию ${lec.title}`}
-                      className="rounded-lg border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-300">
                       Удалить
-                    </button>
+                    </Button>
                   </div>
                 </li>
               ))}
-              {(lectures[d.id] ?? []).length === 0 && (
+              {items.length === 0 && (
                 <li className="py-2 text-xs text-neutral-400">Лекций пока нет</li>
               )}
             </ul>
           </section>
         ))}
-        {!loading && disciplines.length === 0 && (
-          <p className="text-sm text-neutral-500">Пока пусто — создай первую дисциплину.</p>
-        )}
       </div>
-      {deleteTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
-        <section role="dialog" aria-modal="true" aria-labelledby="delete-lecture-title" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-neutral-900">
-          <h2 id="delete-lecture-title" className="mb-2 text-lg font-semibold">{deleteTarget.kind === 'discipline' ? 'Удалить дисциплину?' : 'Удалить лекцию?'}</h2>
-          <p className="mb-5 text-sm text-neutral-500">{deleteTarget.kind === 'discipline'
-            ? `«${deleteTarget.item.title}» и все её лекции и конспекты будут удалены из библиотеки.`
-            : `«${deleteTarget.item.title}» и её конспект будут удалены из библиотеки.`}</p>
-          {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <button autoFocus disabled={deleting} onClick={() => setDeleteTarget(null)} className="rounded-lg border border-neutral-200 px-4 py-2 text-sm">Отмена</button>
-            <button disabled={deleting} onClick={confirmDelete} className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white disabled:opacity-50">{deleting ? 'Удаляю…' : deleteTarget.kind === 'discipline' ? 'Удалить дисциплину' : 'Удалить лекцию'}</button>
-          </div>
-        </section>
-      </div>}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={deleteTarget?.kind === 'discipline' ? 'Удалить дисциплину?' : 'Удалить лекцию?'}
+        onClose={() => { if (!deleting) setDeleteTarget(null) }}
+        footer={
+          <>
+            <Button variant="secondary" autoFocus disabled={deleting} onClick={() => setDeleteTarget(null)}>Отмена</Button>
+            <Button variant="danger" disabled={deleting} onClick={confirmDelete}>
+              {deleting ? 'Удаляю…' : deleteTarget?.kind === 'discipline' ? 'Удалить дисциплину' : 'Удалить лекцию'}
+            </Button>
+          </>
+        }
+      >
+        {deleteTarget?.kind === 'discipline'
+          ? `«${deleteTarget.item.title}» и все её лекции и конспекты будут удалены из библиотеки.`
+          : deleteTarget && `«${deleteTarget.item.title}» и её конспект будут удалены из библиотеки.`}
+        {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+      </Modal>
     </div>
   )
 }
