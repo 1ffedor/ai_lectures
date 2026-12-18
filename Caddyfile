@@ -1,11 +1,10 @@
-{
-	email {$ACME_EMAIL}
-}
-
 # Production: DOMAIN=board.example.com -> automatic HTTPS via Let's Encrypt
 # (Caddy keeps certificates in the caddy_data volume, binds :80 for the ACME
 # HTTP-01 challenge and redirects HTTP to HTTPS).
 # Dev / local: DOMAIN empty -> plain HTTP on :80, no TLS.
+# Optional ACME contact email (set via ACME_EMAIL) is not configured here:
+# an empty value would make the Caddyfile invalid. Add an `email` line to the
+# global block below if you set ACME_EMAIL in the environment.
 {$DOMAIN:http://:80} {
 	encode zstd gzip
 	reverse_proxy frontend:80
