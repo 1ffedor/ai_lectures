@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { TrainerPage } from '../pages/TrainerPage'
@@ -40,7 +40,7 @@ describe('TokenWave simulation — streaming draft preview', () => {
     // the draft preview appears inline while the status is still "generating"
     expect(await screen.findByText(/Предпросмотр/)).toBeInTheDocument()
     const host = await screen.findByTestId('simulation-host')
-    expect(host.shadowRoot?.querySelector('#ping')?.textContent).toBe('черновик')
+    await waitFor(() => expect(host.shadowRoot?.querySelector('#ping')?.textContent).toBe('черновик'))
     expect(document.querySelector('iframe')).toBeNull()
     // the side log shows stages and the character counter
     const log = await screen.findByTestId('generation-log')
