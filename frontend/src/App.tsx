@@ -2,6 +2,7 @@ import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router-dom'
 import { LibraryPage } from './pages/LibraryPage'
 import { ScanPage } from './pages/ScanPage'
 import { NotebookPage } from './pages/NotebookPage'
+import { SchedulePage } from './pages/SchedulePage'
 import { TrainerPage } from './pages/TrainerPage'
 import { SavedTrainersPage } from './pages/SavedTrainersPage'
 import { ToastProvider } from './components/ui/Toast'
@@ -36,6 +37,7 @@ function SiteHeader() {
         </Link>
         <nav className="app-header-nav order-3 flex w-full gap-1 sm:order-none sm:w-auto" aria-label="Основное меню">
           <NavLink end to="/" className={navClass}>Библиотека</NavLink>
+          <NavLink to="/schedule" className={navClass}>Расписание</NavLink>
           <NavLink to="/trainer" className={navClass}>Тренажёр</NavLink>
           <NavLink to="/trainers" className={navClass}>Мои тренажёры</NavLink>
         </nav>
@@ -71,6 +73,7 @@ export default function App() {
         <SiteHeader />
         <Routes>
           <Route path="/" element={<LibraryPage />} />
+          <Route path="/schedule" element={<SchedulePage />} />
           <Route path="/lectures/:lectureId/scan" element={<ScanPage />} />
           <Route path="/lectures/:lectureId/notebook" element={<NotebookPage />} />
           <Route path="/trainer" element={<TrainerPage />} />

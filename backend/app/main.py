@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
 from app.api.scan_routes import router as scan_router
+from app.api.schedule_routes import router as schedule_router
 from app.api.trainer_routes import router as trainer_router
 from app.config import get_settings
 from app.db.base import init_db
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(router)
     app.include_router(scan_router)
+    app.include_router(schedule_router)
     app.include_router(trainer_router)
     return app
 
