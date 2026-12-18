@@ -1,21 +1,22 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import type {
   TrainerAnalyzeResponse,
-  TrainerConfig,
+  TrainerApp,
   TrainerQuestion,
 } from '../lib/types'
-import {
-  CardsWidget,
-  MatchWidget,
-  OrderWidget,
-  QuizWidget,
-  DiagramWidget,
-  type WidgetResult,
-} from '../components/trainer/widgets'
+import { AppFrame } from '../components/trainer/AppFrame'
 
-type Phase = 'pick' | 'questions' | 'trainer'
+type Phase = 'pick' | 'questions' | 'app'
+
+type LogEntry = { time: string; text: string; kind?: 'info' | 'ok' | 'warn' }
+
+function nowLabel(): string {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
 
 export function TrainerPage() {
   const { lectureId } = useParams<{ lectureId?: string }>()
@@ -27,8 +28,19 @@ export function TrainerPage() {
   const [error, setError] = useState('')
   const [analysis, setAnalysis] = useState<TrainerAnalyzeResponse | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [config, setConfig] = useState<TrainerConfig | null>(null)
-  const [results, setResults] = useState<Record<string, WidgetResult>>({})
+  const [app, setApp] = useState<TrainerApp | null>(null)
+  const [document, setDocument] = useState('')
+  const [logs, setLogs] = useState<LogEntry[]>([])
+
+  function log(text: string, kind: LogEntry['kind'] = 'info') {
+    setLogs((prev) => [...prev, { time: nowLabel(), text, kind }])
+  }
+
+  const logEndRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [logs, loading])
 
   function onPick(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]
@@ -37,22 +49,32 @@ export function TrainerPage() {
     setFile(f)
     setPreview(URL.createObjectURL(f))
     setAnalysis(null)
-    setConfig(null)
-    setResults({})
+    setApp(null)
+    setDocument('')
     setPhase('pick')
     setError('')
+    setLogs([{ time: nowLabel(), text: `Выбрано фото: ${f.name} (${Math.round(f.size / 1024)} КБ)` }])
   }
 
   async function analyze() {
     if (!file) return
     setLoading(true)
     setError('')
+    const t0 = performance.now()
+    log('Анализ фото: отправка в vision-модель…')
     try {
       const res = await api.analyzeTrainer(file, lectureId)
+      const dt = ((performance.now() - t0) / 1000).toFixed(1)
+      log(
+        `Тема определена: «${res.topic}» (${res.source === 'fallback' ? 'fallback, без модели' : 'LLM'}) — ${dt}с`,
+        'ok',
+      )
+      if (res.questions.length) log(`Задано уточняющих вопросов: ${res.questions.length}`)
       setAnalysis(res)
       setAnswers({})
       setPhase('questions')
     } catch (e) {
+      log(`Ошибка анализа: ${(e as Error).message}`, 'warn')
       setError((e as Error).message)
     } finally {
       setLoading(false)
@@ -63,11 +85,21 @@ export function TrainerPage() {
     if (!analysis) return
     setLoading(true)
     setError('')
+    const t0 = performance.now()
+    log('Генерация интерактивного приложения: LLM строит модель системы…')
     try {
       const res = await api.answerTrainer(analysis.trainer_id, answers)
-      setConfig(res.config)
-      setPhase('trainer')
+      const dt = ((performance.now() - t0) / 1000).toFixed(1)
+      const kb = Math.round((res.document.length / 1024) * 10) / 10
+      log(
+        `Приложение готово: «${res.app.title}» (${res.app.type}, ${kb} КБ кода) — ${dt}с`,
+        'ok',
+      )
+      setApp(res.app)
+      setDocument(res.document)
+      setPhase('app')
     } catch (e) {
+      log(`Ошибка генерации: ${(e as Error).message}`, 'warn')
       setError((e as Error).message)
     } finally {
       setLoading(false)
@@ -78,182 +110,180 @@ export function TrainerPage() {
     setAnswers((prev) => ({ ...prev, [qid]: value }))
   }
 
-  async function onWidgetDone(widgetId: string, r: WidgetResult) {
-    setResults((prev) => ({ ...prev, [widgetId]: r }))
-    if (analysis) {
-      try {
-        await api.saveAttempt(analysis.trainer_id, r.correct, r.total)
-      } catch {
-        /* attempt logging is best-effort */
-      }
-    }
-  }
-
-  const totalCorrect = Object.values(results).reduce((s, r) => s + r.correct, 0)
-  const totalQuestions = Object.values(results).reduce((s, r) => s + r.total, 0)
-
   return (
-    <div className="mx-auto max-w-4xl p-4 sm:p-8 animate-fade-up">
+    <div className="mx-auto max-w-7xl p-4 sm:p-8 animate-fade-up">
       <Link to="/" className="text-sm text-indigo-600 hover:underline">
         ← Библиотека
       </Link>
-      <h1 className="mt-3 mb-2 text-xl font-semibold">Тренажёр по фото</h1>
-      <p className="mb-6 text-sm text-neutral-500">
-        Загрузи фото лекции — приложение поймёт тему, задаст пару вопросов и соберёт
-        интерактивный тренажёр прямо здесь.
-      </p>
+      <div className="mt-3 grid gap-6 lg:grid-cols-[1fr_300px]">
+        <div className="min-w-0">
+          <h1 className="mb-2 text-xl font-semibold">Интерактивная модель по фото</h1>
+          <p className="mb-6 text-sm text-neutral-500">
+            Загрузи фото лекции — приложение поймёт тему, задаст пару вопросов и соберёт
+            работающую интерактивную модель, с которой можно взаимодействовать прямо здесь.
+          </p>
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        <button
-          onClick={() => inputRef.current?.click()}
-          className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm hover:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
-        >
-          {file ? 'Выбрать другое фото' : 'Выбрать фото'}
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={onPick}
-          className="hidden"
-        />
-        {file && (
-          <button
-            onClick={analyze}
-            disabled={loading}
-            className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
-            {loading ? 'Анализ…' : 'Сделать тренажёр'}
-          </button>
-        )}
-      </div>
-
-      {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
-
-      {preview && (
-        <figure className="mb-6 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-          <figcaption className="border-b border-neutral-100 px-3 py-1.5 text-xs text-neutral-500 dark:border-neutral-800">
-            Фото лекции
-          </figcaption>
-          <img
-            src={preview}
-            alt="Фото лекции"
-            className="max-h-80 w-full bg-neutral-50 object-contain dark:bg-neutral-950"
-          />
-        </figure>
-      )}
-
-      {phase === 'questions' && analysis && (
-        <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-          <p className="text-xs uppercase tracking-wide text-neutral-400">Тема</p>
-          <h2 className="mb-1 text-base font-medium">{analysis.topic}</h2>
-          {analysis.summary && <p className="mb-4 text-sm text-neutral-500">{analysis.summary}</p>}
-
-          {analysis.questions.length > 0 && (
-            <div className="space-y-4">
-              {analysis.questions.map((q: TrainerQuestion) => (
-                <fieldset key={q.id}>
-                  <legend className="mb-1.5 text-sm font-medium">{q.question}</legend>
-                  <div className="flex flex-wrap gap-1.5">
-                    {q.options.map((opt) => (
-                      <button
-                        key={opt}
-                        onClick={() => answer(q.id, opt)}
-                        className={[
-                          'rounded-lg border px-3 py-1.5 text-sm',
-                          answers[q.id] === opt
-                            ? 'border-indigo-400 bg-indigo-50 dark:bg-neutral-800'
-                            : 'border-neutral-200 hover:border-indigo-400 dark:border-neutral-700',
-                        ].join(' ')}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                  {q.allow_custom && (
-                    <input
-                      value={answers[q.id] && !q.options.includes(answers[q.id]) ? answers[q.id] : ''}
-                      onChange={(e) => answer(q.id, e.target.value)}
-                      placeholder="или впиши свой вариант…"
-                      className="mt-2 w-full max-w-sm rounded-lg border border-neutral-200 px-3 py-1.5 text-sm outline-none focus:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
-                    />
-                  )}
-                </fieldset>
-              ))}
-              <button
-                onClick={generate}
-                disabled={loading}
-                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-              >
-                {loading ? 'Собираем тренажёр…' : 'Собрать тренажёр'}
-              </button>
-            </div>
-          )}
-
-          {analysis.questions.length === 0 && (
+          <div className="mb-4 flex flex-wrap gap-2">
             <button
-              onClick={generate}
-              disabled={loading}
-              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              onClick={() => inputRef.current?.click()}
+              className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm hover:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
             >
-              {loading ? 'Собираем тренажёр…' : 'Собрать тренажёр'}
+              {file ? 'Выбрать другое фото' : 'Выбрать фото'}
             </button>
-          )}
-        </section>
-      )}
-
-      {phase === 'trainer' && config && analysis && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{config.title}</h2>
-            {analysis.source === 'fallback' && (
-              <span className="text-xs text-neutral-400">
-                Демо-режим (нет ключа модели)
-              </span>
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={onPick}
+              className="hidden"
+            />
+            {file && (
+              <button
+                onClick={analyze}
+                disabled={loading}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {loading ? 'Анализ…' : 'Сделать модель'}
+              </button>
             )}
           </div>
 
-          {config.widgets.map((w) => {
-            switch (w.type) {
-              case 'diagram':
-                return <DiagramWidget key={w.id} widget={w} />
-              case 'quiz':
-                return (
-                  <QuizWidget key={w.id} widget={w} onDone={(r) => onWidgetDone(w.id, r)} />
-                )
-              case 'match':
-                return (
-                  <MatchWidget key={w.id} widget={w} onDone={(r) => onWidgetDone(w.id, r)} />
-                )
-              case 'order':
-                return (
-                  <OrderWidget key={w.id} widget={w} onDone={(r) => onWidgetDone(w.id, r)} />
-                )
-              case 'cards':
-                return <CardsWidget key={w.id} widget={w} />
-              default:
-                return null
-            }
-          })}
+          {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
 
-          {totalQuestions > 0 && (
-            <p className="text-sm text-neutral-600 dark:text-neutral-300">
-              Итог по пройденным заданиям: {totalCorrect} из {totalQuestions}
-            </p>
+          {preview && (
+            <figure className="mb-6 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+              <figcaption className="border-b border-neutral-100 px-3 py-1.5 text-xs text-neutral-500 dark:border-neutral-800">
+                Фото лекции
+              </figcaption>
+              <img
+                src={preview}
+                alt="Фото лекции"
+                className="max-h-80 w-full bg-neutral-50 object-contain dark:bg-neutral-950"
+              />
+            </figure>
+          )}
+
+          {phase === 'questions' && analysis && (
+            <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+              <p className="text-xs uppercase tracking-wide text-neutral-400">Тема</p>
+              <h2 className="mb-1 text-base font-medium">{analysis.topic}</h2>
+              {analysis.summary && <p className="mb-4 text-sm text-neutral-500">{analysis.summary}</p>}
+
+              {analysis.questions.length > 0 && (
+                <div className="space-y-4">
+                  {analysis.questions.map((q: TrainerQuestion) => (
+                    <fieldset key={q.id}>
+                      <legend className="mb-1.5 text-sm font-medium">{q.question}</legend>
+                      <div className="flex flex-wrap gap-1.5">
+                        {q.options.map((opt) => (
+                          <button
+                            key={opt}
+                            onClick={() => answer(q.id, opt)}
+                            className={[
+                              'rounded-lg border px-3 py-1.5 text-sm',
+                              answers[q.id] === opt
+                                ? 'border-indigo-400 bg-indigo-50 dark:bg-neutral-800'
+                                : 'border-neutral-200 hover:border-indigo-400 dark:border-neutral-700',
+                            ].join(' ')}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                      {q.allow_custom && (
+                        <input
+                          value={answers[q.id] && !q.options.includes(answers[q.id]) ? answers[q.id] : ''}
+                          onChange={(e) => answer(q.id, e.target.value)}
+                          placeholder="или впиши свой вариант…"
+                          className="mt-2 w-full max-w-sm rounded-lg border border-neutral-200 px-3 py-1.5 text-sm outline-none focus:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
+                        />
+                      )}
+                    </fieldset>
+                  ))}
+                  <button
+                    onClick={generate}
+                    disabled={loading}
+                    className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    {loading ? 'Собираем модель…' : 'Собрать модель'}
+                  </button>
+                </div>
+              )}
+
+              {analysis.questions.length === 0 && (
+                <button
+                  onClick={generate}
+                  disabled={loading}
+                  className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {loading ? 'Собираем модель…' : 'Собрать модель'}
+                </button>
+              )}
+            </section>
+          )}
+
+          {phase === 'app' && app && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-lg font-semibold">{app.title}</h2>
+                <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-500 dark:bg-neutral-800">
+                  {app.type}
+                </span>
+              </div>
+              {app.description && <p className="text-sm text-neutral-500">{app.description}</p>}
+              <AppFrame title={app.title} document={document} height={640} />
+            </div>
           )}
         </div>
-      )}
 
-      {phase === 'pick' && analysis && analysis.questions.length === 0 && (
-        <button
-          onClick={generate}
-          disabled={loading}
-          className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-        >
-          Собрать тренажёр
-        </button>
-      )}
+        <aside className="lg:sticky lg:top-4 lg:self-start">
+          <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
+              <h2 className="text-xs font-medium uppercase tracking-wide text-neutral-400">Логи</h2>
+              {logs.length > 0 && (
+                <button
+                  onClick={() => setLogs([])}
+                  className="text-[11px] text-neutral-400 hover:text-indigo-600"
+                >
+                  очистить
+                </button>
+              )}
+            </div>
+            <div
+              className="max-h-[60vh] overflow-y-auto px-3 py-2 font-mono text-[11px] leading-relaxed"
+              data-testid="trainer-logs"
+            >
+              {logs.length === 0 && (
+                <p className="text-neutral-400">Пока пусто — логи появятся здесь.</p>
+              )}
+              {logs.map((l, i) => (
+                <div key={i} className="flex gap-1.5">
+                  <span className="shrink-0 text-neutral-400">{l.time}</span>
+                  <span
+                    className={
+                      l.kind === 'ok'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : l.kind === 'warn'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-neutral-600 dark:text-neutral-300'
+                    }
+                  >
+                    {l.text}
+                  </span>
+                </div>
+              ))}
+              {loading && (
+                <div className="mt-1 flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
+                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
+                  ждём ответ модели…
+                </div>
+              )}
+              <div ref={logEndRef} />
+            </div>
+          </div>
+        </aside>
+      </div>
     </div>
   )
 }

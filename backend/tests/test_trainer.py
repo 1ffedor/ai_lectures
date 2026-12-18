@@ -2,7 +2,12 @@ import cv2
 import numpy as np
 import pytest
 
-from app.services.trainer_prompt import normalise_analysis, normalise_config, parse_json
+from app.services.trainer_prompt import (
+    build_document,
+    normalise_analysis,
+    normalise_app,
+    parse_json,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -36,15 +41,17 @@ def test_analyze_answer_get_flow(client, monkeypatch):
     assert data["source"] == "fallback"
 
     tid = data["trainer_id"]
-    a = client.post(f"/api/trainer/{tid}/answer", json={"answers": {"format": "викторина"}})
+    a = client.post(f"/api/trainer/{tid}/answer", json={"answers": {"focus": "прерывания"}})
     assert a.status_code == 200, a.text
     body = a.json()
     assert body["status"] == "ready"
-    assert body["config"]["widgets"], "fallback must always yield widgets"
+    app = body["app"]
+    assert app["html"] and app["javascript"], "fallback must always yield a working app"
+    assert "<script>" in body["document"]
 
     g = client.get(f"/api/trainer/{tid}")
     assert g.status_code == 200
-    assert g.json()["config"]["title"]
+    assert g.json()["app"]["title"]
 
     att = client.post(f"/api/trainer/{tid}/attempt", json={"score": 3, "total": 5})
     assert att.status_code == 200
@@ -121,20 +128,44 @@ def test_llm_path_uses_vision_model(monkeypatch, client):
     assert any(c.get("type") == "image_url" for c in contents)
 
 
-def test_normalise_config_drops_bad_widgets():
-    cfg = normalise_config(
+def test_normalise_app_requires_html_and_js():
+    assert normalise_app({"title": "T"}) is None
+    app = normalise_app(
         {
-            "title": "T",
-            "widgets": [
-                {"type": "quiz", "questions": [{"question": "Q?", "options": ["a", "b"], "correct": 1}]},
-                {"type": "unknown", "foo": 1},
-                {"type": "match", "pairs": [{"left": "a", "right": "b"}]},  # too few -> dropped
-                {"type": "cards", "cards": [{"front": "F", "back": "B"}]},
-            ],
+            "title": "Виртуальный МП",
+            "description": "d",
+            "type": "virtual_device",
+            "html": "<div></div>",
+            "css": "body{}",
+            "javascript": "console.log(1)",
         }
     )
-    assert [w["type"] for w in cfg["widgets"]] == ["quiz", "cards"]
-    assert cfg["widgets"][0]["questions"][0]["correct"] == 1
+    assert app is not None
+    assert app["type"] == "virtual_device"
+    assert app["javascript"] == "console.log(1)"
+
+
+def test_normalise_app_unknown_type_falls_back_to_simulation():
+    app = normalise_app(
+        {"title": "T", "type": "quiz", "html": "<div/>", "javascript": "1"}
+    )
+    assert app["type"] == "simulation"
+
+
+def test_build_document_assembles_self_contained_html():
+    doc = build_document(
+        {
+            "title": "T<&>",
+            "html": "<main id='m'></main>",
+            "css": "body{color:red}",
+            "javascript": "window.x=1",
+        }
+    )
+    assert '<meta charset="utf-8">' in doc
+    assert "<style>body{color:red}</style>" in doc
+    assert "<main id='m'></main>" in doc
+    assert "<script>window.x=1</script>" in doc
+    assert "T&lt;&amp;&gt;" in doc  # title escaped
 
 
 def test_parse_json_handles_markdown_fences():
@@ -156,40 +187,6 @@ def test_normalise_analysis_caps_questions():
     assert res["topic"] == "T"
 
 
-def test_normalise_diagram_drops_bad_edges_and_orders_first():
-    cfg = normalise_config(
-        {
-            "title": "T",
-            "widgets": [
-                {"type": "quiz", "questions": [{"question": "Q?", "options": ["a", "b"], "correct": 0}]},
-                {
-                    "type": "diagram",
-                    "title": "Схема",
-                    "nodes": [
-                        {"id": "irr", "label": "IRR", "detail": "Регистр запросов", "group": "controller"},
-                        {"id": "cpu", "label": "МП i8086"},
-                    ],
-                    "edges": [
-                        {"from": "irr", "to": "cpu", "label": "INT"},
-                        {"from": "irr", "to": "ghost"},  # unknown node -> dropped
-                        {"from": "cpu", "to": "cpu"},  # self loop -> dropped
-                    ],
-                },
-            ],
-        }
-    )
-    assert cfg["widgets"][0]["type"] == "diagram", "diagram must come first"
-    d = cfg["widgets"][0]
-    assert len(d["nodes"]) == 2
-    assert len(d["edges"]) == 1
-    assert d["edges"][0]["from"] == "irr" and d["edges"][0]["to"] == "cpu"
-
-
-def test_diagram_needs_at_least_two_nodes():
-    cfg = normalise_config({"title": "T", "widgets": [{"type": "diagram", "nodes": [{"id": "a", "label": "A"}]}]})
-    assert cfg["widgets"] == []
-
-
 def test_analysis_questions_allow_custom():
     res = normalise_analysis(
         {
@@ -204,9 +201,12 @@ def test_analysis_questions_allow_custom():
     assert res["questions"][1]["allow_custom"] is False
 
 
-def test_fallback_config_has_diagram():
-    from app.services.trainer import fallback_config
+def test_fallback_app_is_self_contained_and_has_reset():
+    from app.services.trainer import fallback_app
 
-    cfg = normalise_config(fallback_config())
-    assert cfg["widgets"][0]["type"] == "diagram"
-    assert len(cfg["widgets"][0]["nodes"]) >= 2
+    app = normalise_app(fallback_app())
+    assert app is not None
+    assert app["html"].strip() and app["javascript"].strip()
+    assert "reset" in app["javascript"].lower() or "сброс" in app["html"].lower()
+    doc = build_document(app)
+    assert "<script>" in doc and "<style>" in doc

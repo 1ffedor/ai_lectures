@@ -122,10 +122,20 @@ export type TrainerAnalyzeResponse = {
   source: string
 }
 
+export type TrainerApp = {
+  title: string
+  description: string
+  type: string
+  html: string
+  css: string
+  javascript: string
+}
+
 export type TrainerAnswerResponse = {
   trainer_id: string
   status: string
-  config: TrainerConfig
+  app: TrainerApp
+  document: string
   source: string
 }
 
