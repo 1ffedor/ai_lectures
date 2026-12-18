@@ -1,248 +1,107 @@
-import { useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import type {
-  TrainerAnalyzeResponse,
-  TrainerConfig,
-  TrainerQuestion,
-} from '../lib/types'
-import {
-  CardsWidget,
-  MatchWidget,
-  OrderWidget,
-  QuizWidget,
-  type WidgetResult,
-} from '../components/trainer/widgets'
 
-type Phase = 'pick' | 'questions' | 'trainer'
+type Simulation = { trainer_id: string; title: string; html: string }
+
+const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">`
+
+function isolatedHtml(html: string) {
+  return /<head\b[^>]*>/i.test(html)
+    ? html.replace(/<head\b[^>]*>/i, (head) => head + policy)
+    : html.replace(/<html\b[^>]*>/i, (tag) => tag + '<head>' + policy + '</head>')
+}
 
 export function TrainerPage() {
   const { lectureId } = useParams<{ lectureId?: string }>()
+  const [params, setParams] = useSearchParams()
+  const savedId = params.get('simulation')
   const inputRef = useRef<HTMLInputElement>(null)
-  const [phase, setPhase] = useState<Phase>('pick')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [analysis, setAnalysis] = useState<TrainerAnalyzeResponse | null>(null)
-  const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [config, setConfig] = useState<TrainerConfig | null>(null)
-  const [results, setResults] = useState<Record<string, WidgetResult>>({})
+  const [simulation, setSimulation] = useState<Simulation | null>(null)
+  const [reset, setReset] = useState(0)
+  const [showCode, setShowCode] = useState(false)
+
+  useEffect(() => {
+    if (!savedId || simulation?.trainer_id === savedId) return
+    let active = true
+    api.getSimulation(savedId).then((data) => {
+      if (active) setSimulation(data)
+    }).catch((e) => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [savedId, simulation?.trainer_id])
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
   function onPick(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]
     if (!f) return
-    if (preview) URL.revokeObjectURL(preview)
     setFile(f)
     setPreview(URL.createObjectURL(f))
-    setAnalysis(null)
-    setConfig(null)
-    setResults({})
-    setPhase('pick')
+    setSimulation(null)
+    setParams({})
     setError('')
+    setShowCode(false)
   }
 
-  async function analyze() {
+  async function generate() {
     if (!file) return
     setLoading(true)
     setError('')
     try {
-      const res = await api.analyzeTrainer(file, lectureId)
-      setAnalysis(res)
-      setAnswers({})
-      setPhase('questions')
+      const result = await api.simulateTrainer(file, lectureId)
+      setSimulation(result)
+      setParams({ simulation: result.trainer_id })
     } catch (e) {
       setError((e as Error).message)
-    } finally {
-      setLoading(false)
-    }
+    } finally { setLoading(false) }
   }
 
-  async function generate() {
-    if (!analysis) return
-    setLoading(true)
-    setError('')
-    try {
-      const res = await api.answerTrainer(analysis.trainer_id, answers)
-      setConfig(res.config)
-      setPhase('trainer')
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setLoading(false)
-    }
+  function download() {
+    if (!simulation) return
+    const url = URL.createObjectURL(new Blob([isolatedHtml(simulation.html)], { type: 'text/html;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'simulation.html'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
-
-  function answer(qid: string, value: string) {
-    setAnswers((prev) => ({ ...prev, [qid]: value }))
-  }
-
-  async function onWidgetDone(widgetId: string, r: WidgetResult) {
-    setResults((prev) => ({ ...prev, [widgetId]: r }))
-    if (analysis) {
-      try {
-        await api.saveAttempt(analysis.trainer_id, r.correct, r.total)
-      } catch {
-        /* attempt logging is best-effort */
-      }
-    }
-  }
-
-  const totalCorrect = Object.values(results).reduce((s, r) => s + r.correct, 0)
-  const totalQuestions = Object.values(results).reduce((s, r) => s + r.total, 0)
 
   return (
-    <div className="mx-auto max-w-4xl p-4 sm:p-8 animate-fade-up">
-      <Link to="/" className="text-sm text-indigo-600 hover:underline">
-        ← Библиотека
-      </Link>
-      <h1 className="mt-3 mb-2 text-xl font-semibold">Тренажёр по фото</h1>
-      <p className="mb-6 text-sm text-neutral-500">
-        Загрузи фото лекции — приложение поймёт тему, задаст пару вопросов и соберёт
-        интерактивный тренажёр прямо здесь.
-      </p>
-
+    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+      <Link to="/" className="text-sm text-indigo-600 hover:underline">← Библиотека</Link>
+      <h1 className="mt-3 mb-2 text-xl font-semibold">Интерактивная лаборатория из фото</h1>
+      <p className="mb-6 text-sm text-neutral-500">Загрузи фото доски и запусти работающую модель изучаемой темы.</p>
       <div className="mb-4 flex flex-wrap gap-2">
-        <button
-          onClick={() => inputRef.current?.click()}
-          className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm hover:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
-        >
+        <button disabled={loading} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">
           {file ? 'Выбрать другое фото' : 'Выбрать фото'}
         </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={onPick}
-          className="hidden"
-        />
-        {file && (
-          <button
-            onClick={analyze}
-            disabled={loading}
-            className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
-            {loading ? 'Анализ…' : 'Сделать тренажёр'}
-          </button>
-        )}
+        <input ref={inputRef} type="file" accept="image/*" onChange={onPick} className="hidden" />
+        {file && <button onClick={generate} disabled={loading} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+          {loading ? 'Генерируем приложение…' : 'Сделать тренажёр'}
+        </button>}
       </div>
-
-      {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
-
-      {preview && (
-        <figure className="mb-6 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-          <figcaption className="border-b border-neutral-100 px-3 py-1.5 text-xs text-neutral-500 dark:border-neutral-800">
-            Фото лекции
-          </figcaption>
-          <img
-            src={preview}
-            alt="Фото лекции"
-            className="max-h-80 w-full bg-neutral-50 object-contain dark:bg-neutral-950"
-          />
-        </figure>
-      )}
-
-      {phase === 'questions' && analysis && (
-        <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-          <p className="text-xs uppercase tracking-wide text-neutral-400">Тема</p>
-          <h2 className="mb-1 text-base font-medium">{analysis.topic}</h2>
-          {analysis.summary && <p className="mb-4 text-sm text-neutral-500">{analysis.summary}</p>}
-
-          {analysis.questions.length > 0 && (
-            <div className="space-y-4">
-              {analysis.questions.map((q: TrainerQuestion) => (
-                <fieldset key={q.id}>
-                  <legend className="mb-1.5 text-sm font-medium">{q.question}</legend>
-                  <div className="flex flex-wrap gap-1.5">
-                    {q.options.map((opt) => (
-                      <button
-                        key={opt}
-                        onClick={() => answer(q.id, opt)}
-                        className={[
-                          'rounded-lg border px-3 py-1.5 text-sm',
-                          answers[q.id] === opt
-                            ? 'border-indigo-400 bg-indigo-50 dark:bg-neutral-800'
-                            : 'border-neutral-200 hover:border-indigo-400 dark:border-neutral-700',
-                        ].join(' ')}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              ))}
-              <button
-                onClick={generate}
-                disabled={loading}
-                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-              >
-                {loading ? 'Собираем тренажёр…' : 'Собрать тренажёр'}
-              </button>
-            </div>
-          )}
-
-          {analysis.questions.length === 0 && (
-            <button
-              onClick={generate}
-              disabled={loading}
-              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-            >
-              {loading ? 'Собираем тренажёр…' : 'Собрать тренажёр'}
-            </button>
-          )}
-        </section>
-      )}
-
-      {phase === 'trainer' && config && analysis && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{config.title}</h2>
-            {analysis.source === 'fallback' && (
-              <span className="text-xs text-neutral-400">
-                Демо-режим (нет ключа модели)
-              </span>
-            )}
+      {loading && <p role="status" className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">Модель пишет и собирает приложение. Обычно это занимает несколько минут.</p>}
+      {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
+      {preview && <details open={!simulation} className="mb-5 rounded-xl border border-neutral-200 p-3">
+        <summary className="cursor-pointer text-sm">Фото лекции</summary>
+        <img src={preview} alt="Фото лекции" className="mt-3 max-h-80 w-full object-contain" />
+      </details>}
+      {simulation && <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">{simulation.title}</h2>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => setReset((n) => n + 1)} className="rounded-lg border px-3 py-2 text-sm">Сбросить</button>
+            <button onClick={() => setShowCode(!showCode)} className="rounded-lg border px-3 py-2 text-sm">{showCode ? 'Скрыть код' : 'Исходный код'}</button>
+            <button onClick={download} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white">Скачать HTML</button>
           </div>
-
-          {config.widgets.map((w) => {
-            switch (w.type) {
-              case 'quiz':
-                return (
-                  <QuizWidget key={w.id} widget={w} onDone={(r) => onWidgetDone(w.id, r)} />
-                )
-              case 'match':
-                return (
-                  <MatchWidget key={w.id} widget={w} onDone={(r) => onWidgetDone(w.id, r)} />
-                )
-              case 'order':
-                return (
-                  <OrderWidget key={w.id} widget={w} onDone={(r) => onWidgetDone(w.id, r)} />
-                )
-              case 'cards':
-                return <CardsWidget key={w.id} widget={w} />
-              default:
-                return null
-            }
-          })}
-
-          {totalQuestions > 0 && (
-            <p className="text-sm text-neutral-600 dark:text-neutral-300">
-              Итог по пройденным заданиям: {totalCorrect} из {totalQuestions}
-            </p>
-          )}
         </div>
-      )}
-
-      {phase === 'pick' && analysis && analysis.questions.length === 0 && (
-        <button
-          onClick={generate}
-          disabled={loading}
-          className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-        >
-          Собрать тренажёр
-        </button>
-      )}
+        <iframe key={simulation.trainer_id + '-' + reset} title="Интерактивная симуляция" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={isolatedHtml(simulation.html)} className="block w-full rounded-xl border border-neutral-200 bg-white" style={{ height: 'max(760px, 85vh)' }} />
+        {showCode && <textarea readOnly aria-label="Исходный код приложения" value={simulation.html} className="h-72 w-full rounded-xl border p-3 font-mono text-xs" />}
+      </section>}
     </div>
   )
 }

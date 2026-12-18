@@ -14,16 +14,14 @@ describe('TrainerPage', () => {
       'fetch',
       vi.fn(async (url: string) => {
         calls.push(url)
-        if (url.includes('/trainer/analyze')) {
+        if (url.includes('/trainer/simulate')) {
           return {
             ok: true,
             status: 200,
             json: async () => ({
               trainer_id: 't1',
-              topic: 'Прерывания в i8086',
-              summary: 'IRR/IMR/ISR',
-              questions: [{ id: 'audience', question: 'Кому?', options: ['экзамен', 'закрепление'] }],
-              source: 'llm',
+              title: 'Прерывания в i8086',
+              html: '<html><head><title>Прерывания</title></head><body><button>IRQ</button><script>let state=0</script></body></html>',
             }),
           }
         }
@@ -70,13 +68,11 @@ describe('TrainerPage', () => {
     await user.click(screen.getByText('Сделать тренажёр'))
 
     await waitFor(() => expect(screen.getByText('Прерывания в i8086')).toBeInTheDocument())
-    expect(screen.getByText('Кому?')).toBeInTheDocument()
-
-    await user.click(screen.getByText('Собрать тренажёр'))
-    await waitFor(() => expect(screen.getByText('Тренажёр: прерывания')).toBeInTheDocument())
-    expect(screen.getByText('Что такое IRQ?')).toBeInTheDocument()
-    expect(calls.some((u) => u.includes('/trainer/analyze'))).toBe(true)
-    expect(calls.some((u) => u.includes('/trainer/t1/answer'))).toBe(true)
+    expect(screen.getByTitle('Интерактивная симуляция')).toHaveAttribute('sandbox', 'allow-scripts')
+    expect(screen.getByTitle('Интерактивная симуляция').getAttribute('srcdoc')).toContain('Content-Security-Policy')
+    expect(screen.queryByText('Кому?')).not.toBeInTheDocument()
+    expect(calls.some((u) => u.includes('/trainer/simulate'))).toBe(true)
+    expect(calls.some((u) => u.includes('/trainer/t1/answer'))).toBe(false)
     vi.unstubAllGlobals()
   })
 })

@@ -224,6 +224,7 @@ def extract_blocks(
     min_area: int = MIN_BLOCK_AREA,
     quad: np.ndarray | None = None,
     rotation: int = 0,
+    already_straightened: bool = False,
 ) -> list[dict]:
     """Cut handwriting regions into transparent PNG blocks.
 
@@ -232,7 +233,7 @@ def extract_blocks(
     (formula / drawing / handwriting) based on the region's geometry.
     """
     image_bgr = rotate_image(image_bgr, rotation)
-    straight = straighten_board(image_bgr, quad)
+    straight = image_bgr if already_straightened else straighten_board(image_bgr, quad)
     straight = _downscale(straight, MAX_SIDE)
     mask, norm = _ink_mask(straight)
 
@@ -294,6 +295,58 @@ def _guess_type(w: int, h: int, ink: int) -> str:
     if aspect < 1.2 and h > 120 and density < 0.25:
         return "drawing"
     return "handwriting"
+
+
+def extract_regions(image: np.ndarray, mask: np.ndarray, regions: list[dict], hints: list[dict]) -> list[dict]:
+    """Cut the model's normalized semantic regions from the unchanged board pixels."""
+    height, width = mask.shape
+    boxes = []
+    for region in regions:
+        try:
+            x0, y0, x1, y1 = [float(value) for value in region["bbox"]]
+            x0, x1 = [int(np.clip(value, 0, 1000) * width / 1000) for value in (x0, x1)]
+            y0, y1 = [int(np.clip(value, 0, 1000) * height / 1000) for value in (y0, y1)]
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            continue
+        boxes.append((x0, y0, x1, y1, region))
+
+    blocks = []
+    for x0, y0, x1, y1, region in boxes:
+        # Vision coordinates are approximate. Expand horizontally to nearby CV ink,
+        # while keeping the model's boundaries between separate rows/columns.
+        left, right = x0, x1
+        for hint in hints:
+            hx0, hy0 = int(hint["x"]), int(hint["y"])
+            hx1, hy1 = hx0 + int(hint["w"]), hy0 + int(hint["h"])
+            overlap_x = min(x1, hx1) - max(x0, hx0)
+            overlap_y = min(y1, hy1) - max(y0, hy0)
+            if overlap_x > 0.2 * min(x1 - x0, hx1 - hx0) and overlap_y > 0.2 * min(y1 - y0, hy1 - hy0):
+                left, right = min(left, hx0), max(right, hx1)
+        for ox0, oy0, ox1, oy1, _ in boxes:
+            if min(y1, oy1) - max(y0, oy0) <= 0.15 * min(y1 - y0, oy1 - oy0):
+                continue
+            if ox0 >= x1:
+                right = min(right, ox0)
+            if ox1 <= x0:
+                left = max(left, ox1)
+        x0, x1 = max(0, left), min(width, right)
+        crop = image[y0:y1, x0:x1]
+        crop_mask = mask[y0:y1, x0:x1]
+        if not np.any(crop_mask):
+            continue
+        png = _encode_block(crop, crop_mask, crop)
+        if not png:
+            continue
+        text = str(region.get("text") or "")
+        block_type = region.get("type", "handwriting")
+        if block_type not in ("handwriting", "formula", "drawing"):
+            block_type = "handwriting"
+        blocks.append({"x": float(x0), "y": float(y0), "w": float(x1 - x0),
+                       "h": float(y1 - y0), "png": png, "type": block_type,
+                       "ocr_text": text, "semantic": text})
+    return blocks
 
 
 def block_fingerprint(png: bytes) -> str:

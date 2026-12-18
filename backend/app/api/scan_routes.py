@@ -86,7 +86,7 @@ def _plan_public(plan: list[dict], pending_by_idx: dict[int, PendingBlock]) -> l
 
 
 @router.post("/api/lectures/{lecture_id}/scan/preview")
-async def scan_preview(
+def scan_preview(
     lecture_id: str,
     file: UploadFile = File(...),
     quad: str | None = Form(default=None),
@@ -96,13 +96,20 @@ async def scan_preview(
     """Upload board photo, run CV+OCR, return a *proposed* plan (not applied)."""
     lecture = _lecture(db, lecture_id)
     settings = get_settings()
-    data = await file.read()
+    data = file.file.read()
     try:
         image = decode_image(data)
     except ValueError:
         raise HTTPException(status_code=400, detail="Некорректное изображение")
 
     quad_arr = _parse_quad(quad)
+    try:
+        new_blocks, straight, clean = analyse_scan(
+            settings, image, quad=quad_arr, rotation=int(rotation or 0),
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    plan = plan_for_lecture(db, settings, lecture, new_blocks)
     rel, digest = save_scan_image(settings, data)
     scan = Scan(
         lecture_id=lecture.id,
@@ -113,13 +120,6 @@ async def scan_preview(
     )
     db.add(scan)
     db.flush()
-
-    new_blocks, straight, clean = analyse_scan(
-        settings,
-        image,
-        quad=quad_arr,
-        rotation=int(rotation or 0),
-    )
 
     # save cleaned preview (straightened, background removed) for the UI
     proc_rel = f"processed/{scan.id}.png"
@@ -156,7 +156,6 @@ async def scan_preview(
         pending_rows.append(pb)
         pending_by_idx[i] = pb
 
-    plan = plan_for_lecture(db, settings, lecture, new_blocks)
     scan.status = "preview"
     scan.info = {
         "blocks_found": len(new_blocks),

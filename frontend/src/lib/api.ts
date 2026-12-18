@@ -77,6 +77,13 @@ export const api = {
     }),
 
   // Trainer
+  simulateTrainer: (file: File, lectureId?: string) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (lectureId) fd.append('lecture_id', lectureId)
+    return req<{ trainer_id: string; title: string; html: string }>('/trainer/simulate', { method: 'POST', body: fd })
+  },
+  getSimulation: (id: string) => req<{ trainer_id: string; title: string; html: string }>(`/trainer/${id}/simulation`),
   analyzeTrainer: (file: File, lectureId?: string) => {
     const fd = new FormData()
     fd.append('file', file)

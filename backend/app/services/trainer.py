@@ -48,6 +48,7 @@ class DeepSeekTrainer:
                 headers={"Authorization": f"Bearer {self.settings.deepseek_api_key}"},
                 json={
                     "model": self.model,
+                    "thinking": {"type": "disabled"},
                     "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": content},

@@ -11,9 +11,10 @@ import numpy as np
 
 from app.config import Settings
 from app.models import Block, Lecture, PendingBlock, Scan, SyncEvent
-from app.services.cv import block_fingerprint, clean_background, extract_blocks, rotate_image, straighten_board
-from app.services.ocr import get_ocr
+from app.services.cv import MAX_SIDE, _downscale, block_fingerprint, clean_background, extract_blocks, extract_regions, rotate_image, straighten_board
+from app.services.ocr import DeepSeekOCR, get_ocr
 from app.services.sync import DeepSeekSync
+from app.services.lecture_generation import generate_sections, render_sections
 
 PAGE_W = 794  # A4 @ 96dpi
 PAGE_H = 1123
@@ -63,13 +64,39 @@ def analyse_scan(
     `png` bytes, pixel bbox and a rough `type`.
     """
     image_bgr = rotate_image(image_bgr, rotation)
-    straight = straighten_board(image_bgr, quad)
-    blocks = extract_blocks(straight, quad=None, rotation=0)
+    straight = _downscale(straighten_board(image_bgr, quad), MAX_SIDE)
+    if settings.tokenwave_api_key:
+        ok, jpeg = cv2.imencode('.jpg', image_bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            raise RuntimeError('Не удалось подготовить фотографию')
+        blocks = render_sections(generate_sections(settings, jpeg.tobytes()))
+        # Compose the same cards used by the notebook for the scan preview.
+        cards = [cv2.imdecode(np.frombuffer(b['png'], dtype=np.uint8), cv2.IMREAD_COLOR) for b in blocks]
+        canvas = np.full((sum(card.shape[0] + 24 for card in cards), 1000, 3), 255, dtype=np.uint8)
+        top = 0
+        for card in cards:
+            canvas[top:top + card.shape[0], :] = card
+            top += card.shape[0] + 24
+        return blocks, straight, canvas
     # cleaned board for the preview screen
-    clean, _ = clean_background(straight)
+    clean, mask = clean_background(straight)
     ocr = get_ocr(settings)
-    for b in blocks:
-        b["ocr_text"] = ocr.describe(b["png"])
+    if isinstance(ocr, DeepSeekOCR) and settings.deepseek_api_key:
+        ok, jpeg = cv2.imencode(".jpg", straight, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        regions = ocr.describe_board(jpeg.tobytes()) if ok else []
+        hints = extract_blocks(straight, already_straightened=True)
+        blocks = extract_regions(straight, mask, regions, hints)
+        if blocks:
+            return blocks, straight, clean
+        # If the vision API is unavailable, preserve the original CV result.
+        blocks = hints
+        for b in blocks:
+            b["ocr_text"] = b["semantic"] = ""
+        return blocks, straight, clean
+    blocks = extract_blocks(straight, already_straightened=True)
+    descriptions = ocr.describe_many([b["png"] for b in blocks])
+    for b, description in zip(blocks, descriptions):
+        b["ocr_text"] = description
         b["semantic"] = b["ocr_text"]
     return blocks, straight, clean
 

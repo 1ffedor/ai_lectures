@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     ocr_provider: str = ""
     ocr_api_key: str = ""
     ocr_app_id: str = ""
+    tokenwave_api_key: str = ""
+    tokenwave_base_url: str = "https://api.tokenwave.ru/v1"
+    tokenwave_model: str = "gpt-6.2-sol"
+    tokenwave_reasoning_effort: str = "medium"
 
     @property
     def cors_origins(self) -> list[str]:

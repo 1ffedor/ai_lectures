@@ -9,6 +9,9 @@ export function LibraryPage() {
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [lectureDiscipline, setLectureDiscipline] = useState<string | null>(null)
+  const [lectureTitle, setLectureTitle] = useState('')
+  const [creatingLecture, setCreatingLecture] = useState(false)
 
   async function refresh() {
     try {
@@ -39,11 +42,26 @@ export function LibraryPage() {
     refresh()
   }
 
-  async function addLecture(d: Discipline) {
-    const name = window.prompt('Название лекции', `Лекция ${(lectures[d.id]?.length ?? 0) + 1}`)
-    if (!name) return
-    await api.createLecture(d.id, name)
-    refresh()
+  function openLectureForm(d: Discipline) {
+    setLectureDiscipline(d.id)
+    setLectureTitle(`Лекция ${(lectures[d.id]?.length ?? 0) + 1}`)
+    setError('')
+  }
+
+  async function addLecture(e: React.FormEvent, d: Discipline) {
+    e.preventDefault()
+    const name = lectureTitle.trim()
+    if (!name || creatingLecture) return
+    setCreatingLecture(true)
+    try {
+      await api.createLecture(d.id, name)
+      setLectureDiscipline(null)
+      await refresh()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setCreatingLecture(false)
+    }
   }
 
   return (
@@ -85,12 +103,32 @@ export function LibraryPage() {
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-base font-medium">{d.title}</h2>
               <button
-                onClick={() => addLecture(d)}
+                type="button"
+                onClick={() => openLectureForm(d)}
+                disabled={creatingLecture}
                 className="rounded-lg px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50 dark:hover:bg-neutral-800"
               >
                 + лекция
               </button>
             </div>
+            {lectureDiscipline === d.id && (
+              <form onSubmit={(e) => addLecture(e, d)} className="mb-3 flex flex-wrap items-center gap-2">
+                <input
+                  aria-label="Название лекции"
+                  value={lectureTitle}
+                  onChange={(e) => setLectureTitle(e.target.value)}
+                  autoFocus
+                  disabled={creatingLecture}
+                  className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-900"
+                />
+                <button type="submit" disabled={creatingLecture || !lectureTitle.trim()} className="rounded-xl bg-indigo-600 px-3 py-2 text-sm text-white disabled:opacity-50">
+                  {creatingLecture ? 'Создаём…' : 'Создать'}
+                </button>
+                <button type="button" disabled={creatingLecture} onClick={() => setLectureDiscipline(null)} className="rounded-xl px-3 py-2 text-sm text-neutral-500">
+                  Отмена
+                </button>
+              </form>
+            )}
             <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
               {(lectures[d.id] ?? []).map((lec) => (
                 <li key={lec.id} className="flex items-center justify-between py-2">
