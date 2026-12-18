@@ -6,6 +6,7 @@ from app.config import get_settings
 from app.db.base import get_db
 from app.models import Block, Discipline, Lecture, Scan, SyncEvent
 from app.schemas import (
+    AnnotationCreate,
     BlockOut,
     BlockUpdate,
     DisciplineCreate,
@@ -146,6 +147,24 @@ def delete_lecture(lecture_id: str, db: Session = Depends(get_db)):
 # --- Blocks ---
 
 
+@router.post('/api/lectures/{lecture_id}/annotations', response_model=BlockOut, status_code=201)
+def create_annotation(lecture_id: str, payload: AnnotationCreate, db: Session = Depends(get_db)):
+    lecture = _get_or_404(db, Lecture, lecture_id)
+    points = payload.points
+    if len(points) % 2 or any(not 0 <= x <= 794 for x in points[::2]) or any(not 0 <= y <= 1123 for y in points[1::2]):
+        raise HTTPException(status_code=400, detail='Координаты рисунка вне листа')
+    if payload.page >= lecture.page_count:
+        raise HTTPException(status_code=400, detail='Лист не найден')
+    existing = db.query(Block).filter_by(lecture_id=lecture_id).order_by(Block.z_index.desc()).first()
+    block = Block(lecture_id=lecture_id, page=payload.page, x=0, y=0, w=0, h=0,
+                  z_index=(existing.z_index + 1 if existing else 1), png_path='', block_type='annotation',
+                  meta={'tool': payload.tool, 'color': payload.color, 'width': payload.width, 'points': points})
+    db.add(block)
+    db.commit()
+    db.refresh(block)
+    return block
+
+
 @router.patch("/api/blocks/{block_id}", response_model=BlockOut)
 def update_block(block_id: str, payload: BlockUpdate, db: Session = Depends(get_db)):
     b = _get_or_404(db, Block, block_id)
@@ -164,7 +183,7 @@ def delete_block(block_id: str, db: Session = Depends(get_db)):
     lec = b.lecture
     db.delete(b)
     db.flush()
-    if lec is not None:
+    if lec is not None and b.block_type != 'annotation':
         remaining = db.query(Block.page).filter_by(lecture_id=lec.id).order_by(Block.page.desc()).first()
         lec.page_count = max(1, (remaining[0] + 1) if remaining else 1)
     db.commit()

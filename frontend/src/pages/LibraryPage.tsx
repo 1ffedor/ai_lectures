@@ -65,26 +65,30 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-4 sm:p-8 animate-fade-up">
-      <header className="mb-8 flex items-baseline justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">BoardSync AI</h1>
-          <p className="text-sm text-neutral-500">Преподаватель пишет. Ты слушаешь.</p>
-        </div>
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10 animate-fade-up">
+      <section className="hero-panel mb-8 rounded-[24px] px-6 py-9 sm:px-10 sm:py-12">
+        <div className="max-w-xl">
+          <h1 className="mb-4 text-3xl leading-tight sm:text-[44px]">Учебная библиотека</h1>
+          <p className="mb-7 max-w-md text-base leading-relaxed text-neutral-200">Сохраняйте лекции с доски, создавайте конспекты и интерактивные модели по фотографии.</p>
         <Link
           to="/trainer"
-          className="rounded-xl border border-neutral-200 px-3 py-1.5 text-xs hover:border-indigo-400 dark:border-neutral-700"
+          className="inline-flex items-center gap-3 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-medium text-white hover:bg-indigo-500"
         >
-          Тренажёр из фото
+          Тренажёр из фото <span aria-hidden="true">→</span>
         </Link>
-      </header>
+        </div>
+      </section>
 
-      <form onSubmit={addDiscipline} className="mb-6 flex gap-2">
+      <div className="mb-5 flex items-center justify-between gap-4">
+        <h2 className="display-title text-xl sm:text-2xl">Мои дисциплины</h2>
+        <span className="text-sm text-neutral-500">{disciplines.length} всего</span>
+      </div>
+      <form onSubmit={addDiscipline} className="mb-6 flex gap-2 rounded-2xl border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Новая дисциплина, например «Математический анализ»"
-          className="flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-900"
+          className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-950"
         />
         <button className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500">
           Добавить
@@ -98,15 +102,15 @@ export function LibraryPage() {
         {disciplines.map((d) => (
           <section
             key={d.id}
-            className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900"
+            className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900 sm:p-6"
           >
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-base font-medium">{d.title}</h2>
+              <h2 className="text-lg font-semibold">{d.title}</h2>
               <button
                 type="button"
                 onClick={() => openLectureForm(d)}
                 disabled={creatingLecture}
-                className="rounded-lg px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-neutral-800"
               >
                 + лекция
               </button>
@@ -131,14 +135,14 @@ export function LibraryPage() {
             )}
             <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
               {(lectures[d.id] ?? []).map((lec) => (
-                <li key={lec.id} className="flex items-center justify-between py-2">
+                <li key={lec.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <Link
                     to={`/lectures/${lec.id}`}
-                    className="text-sm hover:text-indigo-600"
+                    className="text-sm font-medium hover:text-indigo-600 dark:hover:text-indigo-300"
                   >
                     {lec.title}
                   </Link>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Link
                       to={`/lectures/${lec.id}/scan`}
                       className="rounded-lg border border-neutral-200 px-2 py-1 text-xs hover:border-indigo-400 dark:border-neutral-700"

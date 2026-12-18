@@ -119,10 +119,9 @@ export function ScanPage() {
       <Link to="/" className="text-sm text-indigo-600 hover:underline">
         ← Библиотека
       </Link>
-      <h1 className="mt-3 mb-2 text-xl font-semibold">Сканирование доски</h1>
+      <h1 className="mt-5 mb-3 text-2xl sm:text-3xl">Сканирование доски</h1>
       <p className="mb-6 text-sm text-neutral-500">
-        Загрузите фотографию доски. Приложение сохранит оригинальный почерк и предложит, что
-        добавить или исправить в конспекте.
+        Загрузите фотографию доски или тетради. Сохраняются записи, графики, схемы и их расположение. Материал добавляется на листы A4.
       </p>
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -170,7 +169,7 @@ export function ScanPage() {
           {processed && scan && (
             <figure className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm dark:border-indigo-900 dark:bg-neutral-900">
               <figcaption className="flex items-center justify-between border-b border-neutral-100 px-3 py-1.5 text-xs text-neutral-500 dark:border-neutral-800">
-                <span>После обработки: перспектива, фон и шум</span>
+                <span>После обработки: конспект со схемами</span>
                 <button
                   onClick={() => setShowProcessed((v) => !v)}
                   className="text-indigo-600 hover:underline"
@@ -192,6 +191,11 @@ export function ScanPage() {
 
       {scan && (
         <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+          {Number(scan.info?.duplicates_removed || 0) > 0 && (
+            <p className="mb-3 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700 dark:bg-neutral-800 dark:text-indigo-300">
+              Совпадающие записи удалены из нового снимка. Сохранённые страницы не изменены.
+            </p>
+          )}
           <h2 className="mb-1 text-base font-medium">
             Найдено фрагментов: {scan.blocks_found}
             <span className="ml-2 text-sm font-normal text-neutral-500">

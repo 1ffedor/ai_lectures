@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -18,11 +19,14 @@ from app.services.scan import (
     analyse_scan,
     apply_plan,
     decode_image,
+    deduplicate_saved_pages,
     plan_for_lecture,
     purge_pending,
     save_scan_image,
     undo_last_version,
 )
+from app.services.facsimile import page_blocks, remove_repeated_regions
+from app.services.cv import block_fingerprint
 
 router = APIRouter()
 
@@ -109,6 +113,26 @@ def scan_preview(
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    repeated = 0
+    if new_blocks and all(b.get('type') == 'facsimile' for b in new_blocks):
+        references = []
+        existing_blocks = db.query(Block).filter_by(lecture_id=lecture.id, block_type='facsimile').all()
+        fingerprints = {(b.meta or {}).get('fingerprint') for b in existing_blocks}
+        exact_duplicate = all(block_fingerprint(b['png']) in fingerprints for b in new_blocks)
+        for block in existing_blocks if not exact_duplicate else []:
+            path = Path(settings.storage_dir) / block.png_path
+            if path.is_file():
+                previous = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+                if previous is not None:
+                    references.append(previous)
+        remaining, repeated = remove_repeated_regions(clean, references)
+        if repeated:
+            if remaining is None:
+                new_blocks = []
+                clean = np.full((220, 500, 3), 255, dtype=np.uint8)
+            else:
+                clean = remaining
+                new_blocks = page_blocks(clean, 'Новый фрагмент после удаления совпадающих записей')
     plan = plan_for_lecture(db, settings, lecture, new_blocks)
     rel, digest = save_scan_image(settings, data)
     scan = Scan(
@@ -163,6 +187,7 @@ def scan_preview(
         "straightened": [int(straight.shape[1]), int(straight.shape[0])],
         "page_size": [PAGE_W, PAGE_H],
         "scale": SCALE,
+        "duplicates_removed": repeated,
     }
     db.commit()
 
@@ -253,6 +278,15 @@ def undo(lecture_id: str, db: Session = Depends(get_db)):
         "page_count": lecture.page_count,
         "blocks": [BlockOut.model_validate(b).model_dump() for b in blocks],
     }
+
+
+@router.post('/api/lectures/{lecture_id}/deduplicate')
+def deduplicate_lecture(lecture_id: str, db: Session = Depends(get_db)):
+    lecture = _lecture(db, lecture_id)
+    changed = deduplicate_saved_pages(db, get_settings(), lecture)
+    blocks = db.query(Block).filter_by(lecture_id=lecture_id).order_by(Block.z_index).all()
+    return {'changed': changed, 'page_count': lecture.page_count,
+            'blocks': [BlockOut.model_validate(b).model_dump() for b in blocks]}
 
 
 @router.get("/api/files/blocks/{name}")

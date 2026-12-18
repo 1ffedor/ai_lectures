@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router-dom'
 import { LibraryPage } from './pages/LibraryPage'
 import { ScanPage } from './pages/ScanPage'
 import { NotebookPage } from './pages/NotebookPage'
@@ -14,17 +14,36 @@ function ThemeToggle() {
     <button
       onClick={() => setDark((d) => !d)}
       title="Тема"
-      className="fixed right-4 top-4 z-50 rounded-full border border-neutral-200 bg-white/80 px-2.5 py-1 text-xs shadow-sm backdrop-blur hover:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900/80"
+      aria-label={dark ? 'Светлая тема' : 'Тёмная тема'}
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-neutral-700 text-sm text-white hover:bg-neutral-800"
     >
       {dark ? '☀️' : '🌙'}
     </button>
   )
 }
 
+function SiteHeader() {
+  const navClass = ({ isActive }: { isActive: boolean }) => `rounded-lg px-3 py-2 text-sm transition-colors ${isActive ? 'bg-indigo-600 text-white' : 'text-neutral-100 hover:bg-neutral-800'}`
+  return (
+    <header className="app-header flex items-center">
+      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap sm:px-8">
+        <Link to="/" className="flex shrink-0 items-center gap-3" aria-label="BoardSync AI">
+          <span className="display-title text-xl tracking-tight text-white sm:text-2xl">Board Sync AI</span>
+        </Link>
+        <nav className="order-3 flex w-full gap-1 sm:order-none sm:w-auto" aria-label="Основное меню">
+          <NavLink end to="/" className={navClass}>Библиотека</NavLink>
+          <NavLink to="/trainer" className={navClass}>Тренажёр</NavLink>
+        </nav>
+        <ThemeToggle />
+      </div>
+    </header>
+  )
+}
+
 export default function App() {
   return (
     <BrowserRouter>
-      <ThemeToggle />
+      <SiteHeader />
       <Routes>
         <Route path="/" element={<LibraryPage />} />
         <Route path="/lectures/:lectureId/scan" element={<ScanPage />} />
