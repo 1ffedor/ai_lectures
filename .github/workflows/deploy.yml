@@ -27,7 +27,6 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
           DOMAIN: ${{ secrets.DOMAIN }}
-          ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
@@ -40,17 +39,13 @@ jobs:
           cd '$DEPLOY_PATH'
           git fetch origin main
           git reset --hard origin/main
-          # Caddy reads DOMAIN/ACME_EMAIL from the compose environment. Keep
-          # them in a git-ignored .env at the repo root on the server so the
-          # values survive `git reset --hard`; pass them via GitHub secrets.
+          # Caddy reads DOMAIN from the compose environment. Keep it in a
+          # git-ignored .env at the repo root on the server so the value
+          # survives `git reset --hard`; pass it via a GitHub secret.
           touch .env
           if [ -n '${DOMAIN}' ]; then
             sed -i '/^DOMAIN=/d' .env
             echo 'DOMAIN=${DOMAIN}' >> .env
-          fi
-          if [ -n '${ACME_EMAIL}' ]; then
-            sed -i '/^ACME_EMAIL=/d' .env
-            echo 'ACME_EMAIL=${ACME_EMAIL}' >> .env
           fi
           docker compose --profile https up -d --build --remove-orphans
           docker image prune -f
