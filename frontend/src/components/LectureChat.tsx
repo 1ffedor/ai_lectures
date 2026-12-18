@@ -44,10 +44,10 @@ export function LectureChat({ lectureId, page, region, selecting, visible, onSel
   }
 
   return (
-    <aside hidden={!visible} className={`${visible ? 'flex' : 'hidden'} max-h-[48dvh] w-full shrink-0 flex-col border-t border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900 lg:max-h-none lg:w-[360px] lg:border-l lg:border-t-0`} aria-label="Чат DeepSeek">
-      <header className="flex shrink-0 items-center justify-between border-b border-neutral-200 px-4 py-3 dark:border-neutral-700">
+    <aside hidden={!visible} data-testid="lecture-chat" className={`${visible ? 'flex' : 'hidden'} h-full min-h-0 w-full flex-col bg-white dark:bg-neutral-900`} aria-label="Чат DeepSeek">
+      <header className="flex shrink-0 items-center justify-between border-b border-neutral-200 px-4 py-2.5 dark:border-neutral-700">
         <div>
-          <h2 className="font-semibold">Помощник DeepSeek</h2>
+          <h2 className="text-sm font-semibold">Помощник DeepSeek</h2>
           <p className="text-xs text-neutral-500">По материалам лекции</p>
         </div>
         <div className="flex gap-2">

@@ -18,8 +18,12 @@
 
 :root {
   --brand-blue: #2a63f6;
+  --brand-blue-hover: #1d52da;
   --brand-ink: #1a1a1f;
   --brand-paper: #fcfcfc;
+  --brand-gray: #f6f6f6;
+  --brand-muted: #aaa5b0;
+  --brand-border-light: #cfdfff;
   --app-header-height: 68px;
 }
 
@@ -63,4 +67,13 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 
 .animate-fade-up {
   animation: fade-up 0.25s ease-out both;
+}
+
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.skeleton {
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  @apply rounded-lg bg-neutral-200 dark:bg-neutral-800;
 }
