@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 os.environ["APP_ENV"] = "test"
+os.environ["TOKENWAVE_API_KEY"] = ""
 
 from app import models  # noqa: E402,F401  (register mappers before create_all)
 from app.db.base import Base, get_db  # noqa: E402

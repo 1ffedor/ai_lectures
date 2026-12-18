@@ -1,5 +1,6 @@
 import hashlib
 from pathlib import Path
+import cv2
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -11,8 +12,44 @@ from app.models import Trainer, TrainerAttempt
 from app.services.trainer import DeepSeekTrainer
 from app.services.trainer_prompt import build_document
 from app.services.scan import decode_image
+from app.services.simulation import generate_simulation
 
 router = APIRouter()
+
+
+@router.post('/api/trainer/simulate')
+def trainer_simulate(file: UploadFile = File(...), lecture_id: str | None = Form(default=None), db: Session = Depends(get_db)):
+    settings = get_settings()
+    data = file.file.read()
+    try:
+        image = decode_image(data)
+    except ValueError:
+        raise HTTPException(status_code=400, detail='Некорректное изображение')
+    ok, jpeg = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:
+        raise HTTPException(status_code=400, detail='Не удалось подготовить фотографию')
+    try:
+        result = generate_simulation(settings, jpeg.tobytes())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rel = f'trainer/{hashlib.sha1(data).hexdigest()[:16]}.jpg'
+    path = Path(settings.storage_dir) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(jpeg.tobytes())
+    trainer = Trainer(lecture_id=lecture_id, image_path=rel, status='ready', topic=result['title'],
+                      summary='', questions=[], config=result, source='tokenwave')
+    db.add(trainer)
+    db.commit()
+    db.refresh(trainer)
+    return {'trainer_id': trainer.id, **result}
+
+
+@router.get('/api/trainer/{trainer_id}/simulation')
+def trainer_simulation(trainer_id: str, db: Session = Depends(get_db)):
+    trainer = _trainer_or_404(db, trainer_id)
+    if not trainer.config.get('html'):
+        raise HTTPException(status_code=404, detail='Симуляция не найдена')
+    return {'trainer_id': trainer.id, **trainer.config}
 
 
 def _trainer_or_404(db: Session, trainer_id: str) -> Trainer:
@@ -26,11 +63,11 @@ def _trainer_or_404(db: Session, trainer_id: str) -> Trainer:
 def trainer_models():
     """Selectable trainer models (configured via TRAINER_MODELS / TRAINER_MODEL)."""
     s = get_settings()
-    return {"models": s.trainer_model_options, "default": s.trainer_model_options[0]}
+    return {"models": s.trainer_model_options, "default": s.trainer_model_options[0], "tokenwave": bool(s.tokenwave_api_key)}
 
 
 @router.post("/api/trainer/analyze")
-async def trainer_analyze(
+def trainer_analyze(
     file: UploadFile = File(...),
     lecture_id: str | None = Form(default=None),
     model: str | None = Form(default=None),
@@ -38,7 +75,7 @@ async def trainer_analyze(
 ):
     """Photo -> topic + clarifying questions."""
     settings = get_settings()
-    data = await file.read()
+    data = file.file.read()
     try:
         decode_image(data)
     except ValueError:

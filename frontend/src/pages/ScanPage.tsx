@@ -223,7 +223,7 @@ export function ScanPage() {
                     )}
                   </span>
                   <span className="text-neutral-600 dark:text-neutral-400">
-                    {item.new?.ocr_text || item.block_id || '—'}
+                    <span className="whitespace-pre-wrap">{item.new?.ocr_text || item.block_id || '—'}</span>
                   </span>
                   <span className="block text-[11px] text-neutral-400" title={ACTION_HINT[item.action]}>
                     {item.reason || ACTION_HINT[item.action]}

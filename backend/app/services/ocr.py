@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 
 import httpx
 
@@ -30,6 +31,9 @@ class OCRProvider:
 
     def describe(self, png: bytes) -> str:  # pragma: no cover - interface
         raise NotImplementedError
+
+    def describe_many(self, images: list[bytes]) -> list[str]:
+        return [self.describe(image) for image in images]
 
 
 class NullOCR(OCRProvider):
@@ -79,41 +83,84 @@ class DeepSeekOCR(OCRProvider):
         self._client = client or httpx.Client(timeout=settings.deepseek_timeout)
 
     def describe(self, png: bytes) -> str:
+        return self.describe_many([png])[0]
+
+    def describe_board(self, jpeg: bytes) -> list[dict]:
+        """Find complete semantic elements in the context of the whole board."""
         if not self.settings.deepseek_api_key:
-            return NullOCR().describe(png)
-        b64 = base64.b64encode(png).decode()
+            return []
+        b64 = base64.b64encode(jpeg).decode()
+        prompt = (
+            "Распознай ВСЮ учебную доску. Выдели отдельные смысловые блоки: "
+            "заголовки, абзацы, формулы, схемы, таблицы и фрагменты кода. "
+            "Связанный многострочный код и подписи к схеме должны быть одним блоком. "
+            "Сохрани исходный текст, переводы строк и формулы, не домысливай содержание. "
+            "Не включай рамку доски, стену, мебель и шум. Верни JSON вида: "
+            '{"blocks":[{"bbox":[100,200,400,500],"type":"handwriting","text":"..."}]}. '
+            "bbox = [левая, верхняя, правая, нижняя] координаты от 0 до 1000 "
+            "относительно всей фотографии, аккуратно охватывающие ВСЮ запись. "
+            "Тип: handwriting, formula или drawing. Каждый фрагмент один раз."
+        )
+        try:
+            response = self._client.post(
+                f"{self.settings.deepseek_base_url.rstrip('/')}/chat/completions",
+                headers={"Authorization": f"Bearer {self.settings.deepseek_api_key}"},
+                json={
+                    "model": self.settings.deepseek_model,
+                    "thinking": {"type": "disabled"},
+                    "response_format": {"type": "json_object"},
+                    "max_tokens": 3072,
+                    "messages": [{"role": "user", "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    ]}],
+                },
+            )
+            response.raise_for_status()
+            result = json.loads(response.json()["choices"][0]["message"]["content"])
+            return result.get("blocks", []) if isinstance(result, dict) else []
+        except Exception:
+            return []
+
+    def describe_many(self, images: list[bytes]) -> list[str]:
+        if not self.settings.deepseek_api_key:
+            return NullOCR().describe_many(images)
+        descriptions = []
+        for start in range(0, len(images), 24):
+            descriptions.extend(self._describe_batch(images[start:start + 24]))
+        return descriptions
+
+    def _describe_batch(self, images: list[bytes]) -> list[str]:
+        content = [{"type": "text", "text": (
+            "Распознай отдельные пронумерованные рукописные фрагменты с доски. "
+            "Верни JSON-объект: ключ — номер фрагмента, значение — текст, формула LaTeX "
+            "или краткое описание схемы. Нечитаемый фрагмент обозначь пустой строкой. "
+            "Пример: {\"0\": \"IRQ\", \"1\": \"\"}."
+        )}]
+        for index, image in enumerate(images):
+            b64 = base64.b64encode(image).decode()
+            content.extend([
+                {"type": "text", "text": f"Фрагмент {index}"},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+            ])
         try:
             r = self._client.post(
                 f"{self.settings.deepseek_base_url.rstrip('/')}/chat/completions",
                 headers={"Authorization": f"Bearer {self.settings.deepseek_api_key}"},
                 json={
                     "model": self.settings.deepseek_model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": (
-                                        "Распознай рукописный фрагмент с доски. Верни только "
-                                        "текст/формулы (LaTeX для формул) без пояснений."
-                                    ),
-                                },
-                                {
-                                    "type": "image_url",
-                                    "image_url": {"url": f"data:image/png;base64,{b64}"},
-                                },
-                            ],
-                        }
-                    ],
+                    "messages": [{"role": "user", "content": content}],
+                    "thinking": {"type": "disabled"},
+                    "response_format": {"type": "json_object"},
+                    "max_tokens": 3072,
                     "temperature": 0,
                 },
             )
             r.raise_for_status()
-            content = r.json()["choices"][0]["message"]["content"]
-            return (content or "").strip()
+            result = json.loads(r.json()["choices"][0]["message"]["content"])
+            return [str(result.get(str(i)) or "").strip() for i in range(len(images))]
         except Exception:
-            return ""
+            return [""] * len(images)
 
 
 def get_ocr(settings: Settings) -> OCRProvider:

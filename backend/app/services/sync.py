@@ -148,6 +148,8 @@ class DeepSeekSync:
             return fallback
         if not new_blocks:
             return fallback
+        if not existing:
+            return fallback
         prompt = _build_prompt(existing, new_blocks)
         try:
             r = self._client.post(
@@ -155,6 +157,7 @@ class DeepSeekSync:
                 headers={"Authorization": f"Bearer {self.settings.deepseek_api_key}"},
                 json={
                     "model": self.settings.deepseek_model,
+                    "thinking": {"type": "disabled"},
                     "messages": [
                         {"role": "system", "content": SYSTEM_PROMPT},
                         {"role": "user", "content": prompt},
