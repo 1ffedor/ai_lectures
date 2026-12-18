@@ -7,9 +7,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.db.base import Base, get_db
-
 os.environ.setdefault("APP_ENV", "test")
+
+from app import models  # noqa: E402,F401  (register mappers before create_all)
+from app.db.base import Base, get_db  # noqa: E402
 
 
 @pytest.fixture()

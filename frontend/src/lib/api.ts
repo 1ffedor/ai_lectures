@@ -1,0 +1,76 @@
+import type {
+  Discipline,
+  Lecture,
+  LectureDetail,
+  PlanItem,
+  ScanPreviewResponse,
+} from './types'
+
+const BASE = '/api'
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: init?.body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
+    ...init,
+  })
+  if (!res.ok) {
+    let detail = res.statusText
+    try {
+      const data = await res.json()
+      detail = data.detail ?? detail
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail)
+  }
+  if (res.status === 204) return undefined as T
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  listDisciplines: () => req<Discipline[]>('/disciplines'),
+  createDiscipline: (title: string, description = '') =>
+    req<Discipline>('/disciplines', {
+      method: 'POST',
+      body: JSON.stringify({ title, description }),
+    }),
+  deleteDiscipline: (id: string) => req<void>(`/disciplines/${id}`, { method: 'DELETE' }),
+
+  listLectures: (disciplineId: string) =>
+    req<Lecture[]>(`/disciplines/${disciplineId}/lectures`),
+  createLecture: (disciplineId: string, title: string, paperStyle = 'lined') =>
+    req<Lecture>(`/disciplines/${disciplineId}/lectures`, {
+      method: 'POST',
+      body: JSON.stringify({ title, paper_style: paperStyle }),
+    }),
+  deleteLecture: (id: string) => req<void>(`/lectures/${id}`, { method: 'DELETE' }),
+
+  getLecture: (id: string) => req<LectureDetail>(`/lectures/${id}`),
+  updateLecture: (id: string, patch: { title?: string; paper_style?: string }) =>
+    req<Lecture>(`/lectures/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+
+  previewScan: (lectureId: string, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<ScanPreviewResponse>(`/lectures/${lectureId}/scan/preview`, {
+      method: 'POST',
+      body: fd,
+    })
+  },
+  applyPlan: (lectureId: string, scanId: string, plan: PlanItem[]) =>
+    req<{ applied: number; blocks: LectureDetail['blocks'] }>(
+      `/lectures/${lectureId}/scan/apply`,
+      { method: 'POST', body: JSON.stringify({ scan_id: scanId, plan }) },
+    ),
+  undo: (lectureId: string) =>
+    req<{ reverted: number; blocks: LectureDetail['blocks'] }>(`/lectures/${lectureId}/undo`, {
+      method: 'POST',
+    }),
+
+  updateBlock: (blockId: string, patch: Record<string, unknown>) =>
+    req(`/blocks/${blockId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteBlock: (blockId: string) => req<void>(`/blocks/${blockId}`, { method: 'DELETE' }),
+}
+
+export const blockFileUrl = (pngPath: string) =>
+  `${BASE}/files/blocks/${pngPath.split('/').pop()}`
