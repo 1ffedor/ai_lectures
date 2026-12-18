@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { SimulationHost } from '../components/SimulationHost'
 
 type Simulation = { trainer_id: string; title: string; html: string }
 
@@ -101,7 +102,7 @@ export function SimulationTrainerPage() {
             <button onClick={download} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white">Скачать HTML</button>
           </div>
         </div>
-        <iframe key={simulation.trainer_id + '-' + reset} title="Интерактивная симуляция" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={isolatedHtml(simulation.html)} className="block w-full rounded-xl border border-neutral-200 bg-white" style={{ height: 'max(760px, 85vh)' }} />
+        <SimulationHost html={simulation.html} resetKey={reset} />
         {showCode && <textarea readOnly aria-label="Исходный код приложения" value={simulation.html} className="h-72 w-full rounded-xl border p-3 font-mono text-xs" />}
       </section>}
     </div>
