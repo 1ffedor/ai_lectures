@@ -26,6 +26,17 @@ export function SavedTrainersPage() {
     return () => { active = false }
   }, [lectureId])
 
+  // Auto-refresh while any trainer is still generating in the background.
+  const hasGenerating = trainers.some((t) => t.status === 'generating')
+  useEffect(() => {
+    if (!hasGenerating) return
+    let active = true
+    const timer = window.setInterval(() => {
+      api.listSavedTrainers(lectureId).then((result) => { if (active) setTrainers(result) }).catch(() => {})
+    }, 2000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [hasGenerating, lectureId])
+
   async function confirmDelete() {
     if (!deleteTarget || deleting) return
     setDeleting(true)
@@ -59,19 +70,48 @@ export function SavedTrainersPage() {
         />
       )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {trainers.map((trainer) => (
-          <article key={trainer.trainer_id} className="overflow-hidden rounded-2xl border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900">
-            {trainer.image_available && <img src={trainerImageUrl(trainer.trainer_id)} alt="Исходное фото лекции" loading="lazy" className="h-36 w-full bg-neutral-100 object-cover" />}
-            <div className="space-y-3 p-4">
-              <p className="text-xs text-neutral-500">{new Date(trainer.created_at).toLocaleDateString('ru-RU')}</p>
-              <h2 className="text-lg font-semibold">{trainer.title}</h2>
-              <div className="flex flex-wrap gap-2">
-                <Link to={`${trainer.lecture_id ? `/trainer/${trainer.lecture_id}` : '/trainer'}?simulation=${trainer.trainer_id}`} className={buttonClass('primary', 'md')}>Открыть тренажёр →</Link>
-                <Button variant="danger" size="md" onClick={() => { setError(''); setDeleteTarget(trainer) }} aria-label={`Удалить тренажёр ${trainer.title}`}>Удалить</Button>
+        {trainers.map((trainer) => {
+          const status = trainer.status ?? 'ready'
+          const generating = status === 'generating'
+          const failed = status === 'error'
+          return (
+            <article key={trainer.trainer_id} className="overflow-hidden rounded-2xl border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900">
+              {trainer.image_available && <img src={trainerImageUrl(trainer.trainer_id)} alt="Исходное фото лекции" loading="lazy" className="h-36 w-full bg-neutral-100 object-cover" />}
+              <div className="space-y-3 p-4">
+                <div className="flex items-center gap-2 text-xs text-neutral-500">
+                  <span>{new Date(trainer.created_at).toLocaleDateString('ru-RU')}</span>
+                  {generating && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                      <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" aria-hidden="true" />
+                      генерируется…
+                    </span>
+                  )}
+                  {failed && (
+                    <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-600 dark:bg-red-950/40 dark:text-red-300">ошибка</span>
+                  )}
+                </div>
+                <h2 className="text-lg font-semibold">{trainer.title}</h2>
+                <div className="flex flex-wrap gap-2">
+                  {generating ? (
+                    <button
+                      type="button"
+                      disabled
+                      className={buttonClass('secondary', 'md')}
+                      aria-label={`Тренажёр ${trainer.title} генерируется`}
+                    >
+                      Генерируется…
+                    </button>
+                  ) : failed ? (
+                    <Link to={`${trainer.lecture_id ? `/trainer/${trainer.lecture_id}` : '/trainer'}`} className={buttonClass('primary', 'md')}>Попробовать снова →</Link>
+                  ) : (
+                    <Link to={`${trainer.lecture_id ? `/trainer/${trainer.lecture_id}` : '/trainer'}?simulation=${trainer.trainer_id}`} className={buttonClass('primary', 'md')}>Открыть тренажёр →</Link>
+                  )}
+                  <Button variant="danger" size="md" onClick={() => { setError(''); setDeleteTarget(trainer) }} aria-label={`Удалить тренажёр ${trainer.title}`}>Удалить</Button>
+                </div>
               </div>
-            </div>
-          </article>
-        ))}
+            </article>
+          )
+        })}
       </div>
       <Modal
         open={Boolean(deleteTarget)}

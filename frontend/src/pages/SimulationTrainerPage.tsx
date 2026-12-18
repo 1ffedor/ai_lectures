@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useClipboardImage } from '../lib/useClipboardImage'
+import type { SimulationState } from '../lib/types'
 
-type Simulation = { trainer_id: string; title: string; html: string }
+type Simulation = SimulationState
 
 const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">`
 
@@ -12,6 +13,8 @@ function isolatedHtml(html: string) {
     ? html.replace(/<head\b[^>]*>/i, (head) => head + policy)
     : html.replace(/<html\b[^>]*>/i, (tag) => tag + '<head>' + policy + '</head>')
 }
+
+const POLL_MS = 1500
 
 export function SimulationTrainerPage() {
   const { lectureId } = useParams<{ lectureId?: string }>()
@@ -26,14 +29,38 @@ export function SimulationTrainerPage() {
   const [reset, setReset] = useState(0)
   const [showCode, setShowCode] = useState(false)
 
+  const generating = simulation?.status === 'generating' || simulation?.pending === true
+
+  // Load (or resume polling) a simulation by id — works even after leaving the page,
+  // because the backend keeps generating in the background.
+  const loadSimulation = useCallback(async (id: string, active: () => boolean) => {
+    try {
+      const data = await api.getSimulation(id)
+      if (active()) setSimulation(data)
+    } catch (e) {
+      if (active()) setError((e as Error).message)
+    }
+  }, [])
+
   useEffect(() => {
-    if (!savedId || simulation?.trainer_id === savedId) return
-    let active = true
-    api.getSimulation(savedId).then((data) => {
-      if (active) setSimulation(data)
-    }).catch((e) => { if (active) setError(e.message) })
-    return () => { active = false }
-  }, [savedId, simulation?.trainer_id])
+    if (!savedId) return
+    if (simulation?.trainer_id === savedId && simulation.status === 'ready') return
+    let alive = true
+    void loadSimulation(savedId, () => alive)
+    return () => { alive = false }
+  }, [savedId, simulation?.trainer_id, simulation?.status, loadSimulation])
+
+  // Poll while generation is in progress (the server thread keeps working even
+  // if the user switches tabs/pages and comes back).
+  useEffect(() => {
+    if (!generating || !simulation?.trainer_id) return
+    let alive = true
+    const id = simulation.trainer_id
+    const timer = window.setInterval(() => {
+      void loadSimulation(id, () => alive)
+    }, POLL_MS)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [generating, simulation?.trainer_id, loadSimulation])
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
@@ -60,7 +87,9 @@ export function SimulationTrainerPage() {
     setError('')
     try {
       const result = await api.simulateTrainer(file, lectureId)
-      setSimulation(result)
+      // The card is created immediately; keep the id in the URL so generation
+      // survives navigation and the user can return to it.
+      setSimulation({ ...result, status: result.status ?? 'generating' })
       setParams({ simulation: result.trainer_id })
     } catch (e) {
       setError((e as Error).message)
@@ -68,7 +97,7 @@ export function SimulationTrainerPage() {
   }
 
   function download() {
-    if (!simulation) return
+    if (!simulation?.html) return
     const url = URL.createObjectURL(new Blob([isolatedHtml(simulation.html)], { type: 'text/html;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
@@ -84,22 +113,29 @@ export function SimulationTrainerPage() {
       <p className="mb-6 text-sm text-neutral-500">Загрузи фото доски и запусти работающую модель изучаемой темы.</p>
       <div className="mb-4 flex flex-wrap gap-2">
         <Link to={lectureId ? `/lectures/${lectureId}/trainers` : '/trainers'} className="rounded-xl border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">Сохранённые тренажёры</Link>
-        <button disabled={loading} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">
+        <button disabled={loading || generating} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">
           {file ? 'Выбрать другое фото' : 'Выбрать фото'}
         </button>
         <span className="hidden self-center text-xs text-neutral-400 sm:inline">или Ctrl+V (вставьте фото из буфера)</span>
         <input ref={inputRef} type="file" accept="image/*" onChange={onPick} className="hidden" />
-        {file && <button onClick={generate} disabled={loading} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-          {loading ? 'Генерируем приложение…' : 'Сделать тренажёр'}
+        {file && <button onClick={generate} disabled={loading || generating} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+          {loading ? 'Создаём…' : generating ? 'Генерация…' : 'Сделать тренажёр'}
         </button>}
       </div>
-      {loading && <p role="status" className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">Модель пишет и собирает приложение. Обычно это занимает несколько минут.</p>}
+      {generating && <p role="status" className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">
+        Тренажёр генерируется в фоне. Можно перейти на другую вкладку или страницу — генерация продолжится, а карточка появится в списке тренажёров.
+      </p>}
       {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
       {preview && <details open={!simulation} className="mb-5 rounded-xl border border-neutral-200 p-3">
         <summary className="cursor-pointer text-sm">Фото лекции</summary>
         <img src={preview} alt="Фото лекции" className="mt-3 max-h-80 w-full object-contain" />
       </details>}
-      {simulation && <section className="space-y-4">
+      {simulation?.status === 'error' && (
+        <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
+          {simulation.error || 'Не удалось создать тренажёр. Попробуйте ещё раз.'}
+        </p>
+      )}
+      {simulation && simulation.status === 'ready' && simulation.html && <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">{simulation.title}</h2>
           <div className="flex flex-wrap gap-2">

@@ -1,6 +1,18 @@
 from app.api import trainer_routes
 
 
+def _wait_ready(client, trainer_id, timeout=5.0):
+    """Poll the trainer until background generation leaves the 'generating' state."""
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        data = client.get(f'/api/trainer/{trainer_id}/simulation').json()
+        if data.get('status') != 'generating':
+            return data
+        time.sleep(0.02)
+    raise AssertionError('trainer did not finish generating in time')
+
+
 def test_simulation_from_photo(client, monkeypatch):
     import cv2
     import numpy as np
@@ -9,12 +21,32 @@ def test_simulation_from_photo(client, monkeypatch):
     image = cv2.imencode('.png', np.zeros((50, 50, 3), dtype=np.uint8))[1].tobytes()
     response = client.post('/api/trainer/simulate', files={'file': ('board.png', image, 'image/png')})
     assert response.status_code == 200
-    result = response.json()
+    started = response.json()
+    # returns immediately with a card in 'generating' state
+    assert started['trainer_id']
+    assert started['status'] == 'generating'
+    assert started['pending'] is True
+
+    result = _wait_ready(client, started['trainer_id'])
+    assert result['status'] == 'ready'
     assert result['html'] == html
-    assert client.get('/api/trainer/' + result['trainer_id'] + '/simulation').json() == result
-    saved = client.get('/api/trainer/saved').json()
-    assert saved[0]['trainer_id'] == result['trainer_id']
-    assert 'html' not in saved[0]
+    assert client.get('/api/trainer/saved').json()[0]['trainer_id'] == started['trainer_id']
+
+
+def test_simulation_records_error_status(client, monkeypatch):
+    import cv2
+    import numpy as np
+    from app.api import trainer_routes
+
+    def boom(settings, jpeg):
+        raise RuntimeError('model failed')
+
+    monkeypatch.setattr(trainer_routes, 'generate_simulation', boom)
+    image = cv2.imencode('.png', np.zeros((50, 50, 3), dtype=np.uint8))[1].tobytes()
+    started = client.post('/api/trainer/simulate', files={'file': ('board.png', image, 'image/png')}).json()
+    result = _wait_ready(client, started['trainer_id'])
+    assert result['status'] == 'error'
+    assert result['error'] == 'model failed'
 
 
 def test_saved_trainers_include_only_completed_apps_and_filter_by_lecture(client, temp_db):
@@ -26,13 +58,19 @@ def test_saved_trainers_include_only_completed_apps_and_filter_by_lecture(client
         legacy = Trainer(lecture_id=lecture['id'], status='ready', topic='IRQ legacy', source='llm',
                          config={'title': 'IRQ legacy', 'html': '<button>IRQ</button>', 'css': '', 'javascript': 'let n=0;'})
         draft = Trainer(lecture_id=lecture['id'], status='draft', topic='Draft', config={})
+        generating = Trainer(lecture_id=lecture['id'], status='generating', topic='WIP', config={})
         global_app = Trainer(status='ready', topic='Global', source='tokenwave', config={'title': 'Global', 'html': '<html></html>'})
-        db.add_all([legacy, draft, global_app])
+        db.add_all([legacy, draft, generating, global_app])
         db.commit()
-        legacy_id = legacy.id
-    assert len(client.get('/api/trainer/saved').json()) == 2
+        legacy_id, generating_id = legacy.id, generating.id
+    assert len(client.get('/api/trainer/saved').json()) == 3
     filtered = client.get('/api/trainer/saved', params={'lecture_id': lecture['id']}).json()
-    assert [t['trainer_id'] for t in filtered] == [legacy_id]
+    ids = [t['trainer_id'] for t in filtered]
+    assert legacy_id in ids and generating_id in ids
+    # draft trainers are not shown as cards; generating ones are
+    by_id = {t['trainer_id']: t for t in filtered}
+    assert by_id[generating_id]['status'] == 'generating'
+    assert by_id[legacy_id]['status'] == 'ready'
     reopened = client.get(f'/api/trainer/{legacy_id}/simulation').json()
     assert '<button>IRQ</button>' in reopened['html']
     assert '<script>let n=0;</script>' in reopened['html']

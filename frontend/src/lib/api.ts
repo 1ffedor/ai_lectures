@@ -9,6 +9,7 @@ import type {
   TrainerAnswerResponse,
   TrainerApp,
   SavedTrainer,
+  SimulationState,
 } from './types'
 
 const BASE = '/api'
@@ -85,9 +86,9 @@ export const api = {
     const fd = new FormData()
     fd.append('file', file)
     if (lectureId) fd.append('lecture_id', lectureId)
-    return req<{ trainer_id: string; title: string; html: string }>('/trainer/simulate', { method: 'POST', body: fd })
+    return req<SimulationState>('/trainer/simulate', { method: 'POST', body: fd })
   },
-  getSimulation: (id: string) => req<{ trainer_id: string; title: string; html: string }>(`/trainer/${id}/simulation`),
+  getSimulation: (id: string) => req<SimulationState>(`/trainer/${id}/simulation`),
   listSavedTrainers: (lectureId?: string) => req<SavedTrainer[]>(`/trainer/saved${lectureId ? '?lecture_id=' + encodeURIComponent(lectureId) : ''}`),
   deleteTrainer: (id: string) => req<void>(`/trainer/${id}`, { method: 'DELETE' }),
   analyzeTrainer: (file: File, lectureId?: string, model?: string) => {

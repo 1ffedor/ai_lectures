@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, notebookPdfUrl } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
-import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion } from '../components/NotebookCanvas'
+import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion, type ViewStyle } from '../components/NotebookCanvas'
 import { LectureChat } from '../components/LectureChat'
 import { Inspector, BlockInspector, useInspectorState, type InspectorTab } from '../components/Inspector'
 import { Button } from '../components/ui/Button'
@@ -28,10 +28,24 @@ const INSPECTOR_TABS: { id: InspectorTab; label: string }[] = [
   { id: 'chat', label: 'AI-чат' },
 ]
 
+const VIEW_STYLES: { id: ViewStyle; label: string; title: string }[] = [
+  { id: 'handwriting', label: 'Рукопись', title: 'Показывать оригинальный почерк' },
+  { id: 'text', label: 'Текст', title: 'Показывать распознанный текст' },
+  { id: 'mixed', label: 'Смешанный', title: 'Текст — текстом, рисунки — как есть' },
+]
+
+const VIEW_STYLE_KEY = 'notebook-view-style'
+
+function readViewStyle(): ViewStyle {
+  const raw = localStorage.getItem(VIEW_STYLE_KEY)
+  return raw === 'text' || raw === 'mixed' || raw === 'handwriting' ? raw : 'handwriting'
+}
+
 export function NotebookPage() {
   const { lectureId } = useParams<{ lectureId: string }>()
   const [lecture, setLecture] = useState<LectureDetail | null>(null)
   const [zoom, setZoom] = useState(1)
+  const [viewStyle, setViewStyle] = useState<ViewStyle>(readViewStyle)
   const [page, setPage] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -46,6 +60,11 @@ export function NotebookPage() {
   const [tab, setTab] = useState<InspectorTab>('tools')
   const toast = useToast()
   usePageTitle(lecture?.title)
+
+  function changeViewStyle(next: ViewStyle) {
+    setViewStyle(next)
+    localStorage.setItem(VIEW_STYLE_KEY, next)
+  }
 
   async function load() {
     if (!lectureId) return
@@ -312,6 +331,21 @@ export function NotebookPage() {
               </option>
             ))}
           </select>
+          <div className="flex items-center gap-0.5 rounded-lg border border-neutral-200 p-0.5 dark:border-neutral-700" role="group" aria-label="Стиль отображения конспекта">
+            {VIEW_STYLES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                title={item.title}
+                aria-pressed={viewStyle === item.id}
+                onClick={() => changeViewStyle(item.id)}
+                data-testid={`view-style-${item.id}`}
+                className={`rounded-md px-2 py-1 text-xs transition-colors ${viewStyle === item.id ? 'bg-indigo-600 text-white' : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
           <div className="flex items-center gap-1">
             <button
               onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
@@ -354,6 +388,7 @@ export function NotebookPage() {
             pageCount={pages}
             onPageChange={setPage}
             zoom={zoom}
+            viewStyle={viewStyle}
             selectedId={selectedId}
             onSelect={selectBlock}
             onMoveBlock={moveBlock}
