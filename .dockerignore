@@ -1,0 +1,27 @@
+# VCS / IDE
+.git
+.idea
+.vscode
+.cursor
+.DS_Store
+
+# Python
+backend/.venv
+backend/**/__pycache__
+backend/.pytest_cache
+backend/data
+backend/uploads
+backend/storage
+
+# Node
+frontend/node_modules
+frontend/dist
+frontend/.vite
+
+# Runtime artifacts
+*.log
+data/
+.env
+backend/.env
+frontend/.env
+frontend/.env.local
