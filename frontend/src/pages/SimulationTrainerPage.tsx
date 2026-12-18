@@ -30,6 +30,12 @@ export function SimulationTrainerPage() {
   const [showCode, setShowCode] = useState(false)
 
   const generating = simulation?.status === 'generating' || simulation?.pending === true
+  // While the model streams HTML we can show a live draft of the app once it
+  // looks complete enough (closing </html> has arrived) to execute safely.
+  const draftHtml =
+    generating && typeof simulation?.draft_html === 'string' && simulation.draft_html.includes('</html>')
+      ? simulation.draft_html
+      : ''
 
   // Load (or resume polling) a simulation by id — works even after leaving the page,
   // because the backend keeps generating in the background.
@@ -124,7 +130,12 @@ export function SimulationTrainerPage() {
       </div>
       {generating && <p role="status" className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">
         Тренажёр генерируется в фоне. Можно перейти на другую вкладку или страницу — генерация продолжится, а карточка появится в списке тренажёров.
+        {simulation?.draft_chars ? ` Получено ${simulation.draft_chars.toLocaleString('ru-RU')} символов.` : ''}
       </p>}
+      {draftHtml && <section className="mb-4 space-y-2">
+        <p className="text-xs text-neutral-500">Предпросмотр — приложение ещё дописывается…</p>
+        <iframe key={'draft-' + reset} title="Предпросмотр симуляции" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={isolatedHtml(draftHtml)} className="block w-full rounded-xl border border-neutral-200 bg-white" style={{ height: 'max(760px, 85vh)' }} />
+      </section>}
       {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
       {preview && <details open={!simulation} className="mb-5 rounded-xl border border-neutral-200 p-3">
         <summary className="cursor-pointer text-sm">Фото лекции</summary>

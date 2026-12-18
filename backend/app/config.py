@@ -43,7 +43,14 @@ class Settings(BaseSettings):
     tokenwave_api_key: str = ""
     tokenwave_base_url: str = "https://api.tokenwave.ru/v1"
     tokenwave_model: str = "gpt-6.2-sol"
+    # Reasoning effort for text-only calls (lecture generation).
     tokenwave_reasoning_effort: str = "medium"
+    # Reasoning effort for the HTML simulation generator. "low" cuts the
+    # generation time roughly in half vs "medium" with the same quality on
+    # typical boards; raise it back to "medium" if you need more reasoning.
+    tokenwave_simulation_effort: str = "low"
+    # Streaming generation timeout for a full HTML app.
+    tokenwave_simulation_timeout: float = 300.0
 
     @property
     def cors_origins(self) -> list[str]:
