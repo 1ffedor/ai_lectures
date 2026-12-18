@@ -1,10 +1,12 @@
 import hashlib
+import json as jsonlib
+import re
 import time
 from pathlib import Path
 import cv2
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
@@ -18,13 +20,35 @@ from app.services.simulation import generate_simulation, stream_simulation
 router = APIRouter()
 
 
+def _stage_for(html: str) -> str:
+    """Human-readable stage of the streaming HTML, for the progress log."""
+    if re.search(r'</script\s*>', html, re.I):
+        return 'Готово: HTML и скрипты получены'
+    if re.search(r'<script\b', html, re.I):
+        return 'Пишем логику (JavaScript)…'
+    if re.search(r'</style\s*>', html, re.I):
+        return 'Пишем разметку (HTML)…'
+    if re.search(r'<style\b', html, re.I):
+        return 'Пишем стили (CSS)…'
+    if re.search(r'<body\b', html, re.I):
+        return 'Пишем разметку (HTML)…'
+    if re.search(r'<head\b', html, re.I):
+        return 'Пишем заголовок и стили…'
+    return 'Модель отвечает…'
+
+
+def _progress_events(config: dict | None) -> list[dict]:
+    events = (config or {}).get('events')
+    return events if isinstance(events, list) else []
+
+
 def _run_simulation(trainer_id: str, jpeg: bytes, session_factory=None) -> None:
     """Generate the interactive app in the background and persist the result.
 
     Runs in its own DB session so it survives after the HTTP response is sent
     (the user may already have navigated to another page/tab). While the model
-    streams HTML, the current partial draft is written to `config.draft_html`
-    so polling clients can render the app before it is complete.
+    streams HTML, streamed char counts and a progress event log are written to
+    `config`, so the polling/SSE clients can show live progress.
     """
     factory = session_factory or get_sessionmaker()
     db = factory()
@@ -32,28 +56,47 @@ def _run_simulation(trainer_id: str, jpeg: bytes, session_factory=None) -> None:
         trainer = db.get(Trainer, trainer_id)
         if trainer is None:
             return
+        started = time.monotonic()
+        events: list[dict] = [{'t': 0.0, 'stage': 'Отправляем фото модели…', 'chars': 0}]
+
+        def _save_progress(draft: str = '') -> None:
+            trainer.config = {'progress': {'chars': last_chars, 'stage': last_stage}, 'events': events,
+                              'draft_html': draft}
+            db.commit()
+
+        last_chars = 0
+        last_stage = 'Отправляем фото модели…'
+        last_saved = 0
+        last_save_at = 0.0
+        last_draft = ''
+
+        def on_progress(html: str, chars: int) -> None:
+            nonlocal last_chars, last_stage, last_saved, last_save_at, last_draft
+            stage = _stage_for(html)
+            if stage != last_stage:
+                events.append({'t': round(time.monotonic() - started, 1), 'stage': stage, 'chars': chars})
+            last_chars = chars
+            last_stage = stage
+            # Throttle DB writes but always record the first chunk.
+            now = time.monotonic()
+            if last_saved and chars - last_saved < 512 and now - last_save_at < 0.5:
+                return
+            last_saved, last_save_at = chars, now
+            last_draft = html
+            _save_progress(draft=html)
+
+        _save_progress()
         try:
-            last_saved = 0
-            last_save_at = 0.0
-
-            def on_progress(html: str, chars: int) -> None:
-                # Throttle partial writes: SSE deltas arrive many times a second,
-                # we only need a rough preview for polling clients.
-                nonlocal last_saved, last_save_at
-                now = time.monotonic()
-                if chars - last_saved < 512 and now - last_save_at < 0.5:
-                    return
-                last_saved, last_save_at = chars, now
-                trainer.config = {**trainer.config, 'draft_html': html}
-                db.commit()
-
             result = stream_simulation(get_settings(), jpeg, on_progress=on_progress)
         except Exception as exc:  # noqa: BLE001 — record any failure for the client
             trainer.status = 'error'
-            trainer.config = {'error': str(exc)}
+            trainer.config = {'error': str(exc), 'events': events, 'progress': {'chars': last_chars, 'stage': last_stage},
+                              'draft_html': last_draft}
             db.commit()
             return
-        trainer.config = result
+        events.append({'t': round(time.monotonic() - started, 1), 'stage': 'Готово', 'chars': len(result.get('html', ''))})
+        trainer.config = {**result, 'events': events,
+                          'progress': {'chars': len(result.get('html', '')), 'stage': 'Готово'}}
         trainer.topic = result.get('title') or trainer.topic
         trainer.status = 'ready'
         db.commit()
@@ -94,17 +137,74 @@ def trainer_simulate(file: UploadFile = File(...), lecture_id: str | None = Form
 def trainer_simulation(trainer_id: str, db: Session = Depends(get_db)):
     trainer = _trainer_or_404(db, trainer_id)
     if trainer.status == 'generating':
-        draft = (trainer.config or {}).get('draft_html', '')
+        cfg = trainer.config or {}
+        draft = cfg.get('draft_html', '')
         return {'trainer_id': trainer.id, 'status': 'generating', 'title': trainer.topic,
-                'html': '', 'draft_html': draft, 'draft_chars': len(draft)}
+                'html': '', 'draft_html': draft, 'draft_chars': len(draft),
+                'progress': cfg.get('progress'), 'events': cfg.get('events') or []}
     if trainer.status == 'error':
+        cfg = trainer.config or {}
         return {'trainer_id': trainer.id, 'status': 'error', 'title': trainer.topic, 'html': '',
-                'error': (trainer.config or {}).get('error', 'Не удалось создать тренажёр')}
+                'error': cfg.get('error', 'Не удалось создать тренажёр'),
+                'progress': cfg.get('progress'), 'events': cfg.get('events') or []}
     if not trainer.config.get('html'):
         raise HTTPException(status_code=404, detail='Симуляция не найдена')
     # Older DeepSeek apps store the markup, CSS and JavaScript separately.
     html = build_document(trainer.config) if trainer.config.get('javascript') else trainer.config['html']
-    return {'trainer_id': trainer.id, 'status': 'ready', 'title': trainer.config.get('title') or trainer.topic, 'html': html}
+    return {'trainer_id': trainer.id, 'status': 'ready', 'title': trainer.config.get('title') or trainer.topic, 'html': html,
+            'progress': trainer.config.get('progress'), 'events': trainer.config.get('events') or []}
+
+
+def _sse(payload: dict) -> str:
+    return 'data: ' + jsonlib.dumps(payload, ensure_ascii=False) + '\n\n'
+
+
+@router.get('/api/trainer/{trainer_id}/events')
+def trainer_events(trainer_id: str, db: Session = Depends(get_db)):
+    """Server-Sent Events stream with live progress of a trainer generation.
+
+    Emits `progress` events while generating and a final `ready`/`error` event,
+    then closes the stream. Works even if the client reconnects late: the
+    current state is sent immediately.
+    """
+    _trainer_or_404(db, trainer_id)
+    session_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+
+    def event_stream():
+        sent_events = 0
+        sent_chars = -1
+        with session_factory() as live:
+            # Read fresh rows on every tick (the generator thread commits them).
+            while True:
+                live.expire_all()
+                t = live.get(Trainer, trainer_id)
+                if t is None:
+                    yield _sse({'status': 'error', 'error': 'Тренажёр удалён'})
+                    return
+                cfg = t.config or {}
+                events = _progress_events(cfg)
+                # Send any new progress-log lines.
+                while sent_events < len(events):
+                    yield _sse({'status': 'generating', 'event': events[sent_events], 'events': events})
+                    sent_events += 1
+                progress = cfg.get('progress') or {}
+                chars = int(progress.get('chars') or 0)
+                if t.status == 'ready':
+                    html = build_document(cfg) if cfg.get('javascript') else cfg.get('html', '')
+                    yield _sse({'status': 'ready', 'title': cfg.get('title') or t.topic,
+                                'html': html, 'events': events})
+                    return
+                if t.status == 'error':
+                    yield _sse({'status': 'error', 'error': cfg.get('error', 'Не удалось создать тренажёр'), 'events': events})
+                    return
+                if chars != sent_chars:
+                    sent_chars = chars
+                yield _sse({'status': 'generating', 'chars': chars,
+                            'stage': progress.get('stage') or 'Модель отвечает…', 'events': events})
+                time.sleep(0.5)
+
+    return StreamingResponse(event_stream(), media_type='text/event-stream',
+                             headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
 def _trainer_or_404(db: Session, trainer_id: str) -> Trainer:

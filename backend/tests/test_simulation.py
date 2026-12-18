@@ -90,6 +90,47 @@ def test_simulation_streams_partial_draft_while_generating(client, monkeypatch, 
     assert result['html'].endswith('</html>')
 
 
+def test_simulation_sse_events_stream_progress_and_done(client, monkeypatch):
+    """GET /api/trainer/{id}/events emits progress lines and a final ready event."""
+    import cv2
+    import numpy as np
+    import json
+    import time
+
+    html = '<!doctype html><html><head><title>IRQ</title></head><body><script>let s=0</script></body></html>'
+
+    def fake_stream(settings, jpeg, on_progress=None):
+        on_progress('<!doctype html><html><head><title>IRQ</title></head><body>', 60)
+        import time as _t
+        _t.sleep(1.2)
+        on_progress(html, len(html))
+        return {'title': 'IRQ', 'html': html}
+
+    monkeypatch.setattr(trainer_routes, 'stream_simulation', fake_stream)
+    image = cv2.imencode('.png', np.zeros((50, 50, 3), dtype=np.uint8))[1].tobytes()
+    tid = client.post('/api/trainer/simulate', files={'file': ('board.png', image, 'image/png')}).json()['trainer_id']
+
+    # SSE endpoint should stream a JSON payload per event and finish with ready.
+    events = []
+    with client.stream('GET', f'/api/trainer/{tid}/events') as resp:
+        assert resp.status_code == 200
+        assert 'text/event-stream' in resp.headers.get('content-type', '')
+        for line in resp.iter_lines():
+            if not line.startswith('data:'):
+                continue
+            payload = json.loads(line[5:].strip())
+            events.append(payload)
+            if payload.get('status') == 'ready':
+                break
+    assert events, 'no SSE events received'
+    assert any(e.get('chars') or e.get('events') for e in events), 'progress was never streamed'
+    final = events[-1]
+    assert final['status'] == 'ready'
+    assert final['html'] == html
+    assert final['title'] == 'IRQ'
+    assert any(e.get('stage') == 'Готово' for e in final.get('events', []))
+
+
 def test_saved_trainers_include_only_completed_apps_and_filter_by_lecture(client, temp_db):
     from app.models import Trainer
     discipline = client.post('/api/disciplines', json={'title': 'Test'}).json()

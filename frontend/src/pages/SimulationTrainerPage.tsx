@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useClipboardImage } from '../lib/useClipboardImage'
-import type { SimulationState } from '../lib/types'
+import type { SimulationLogEvent, SimulationState } from '../lib/types'
+import { SimulationHost } from '../components/SimulationHost'
+import { GenerationLog } from '../components/GenerationLog'
 
 type Simulation = SimulationState
 
@@ -13,8 +15,6 @@ function isolatedHtml(html: string) {
     ? html.replace(/<head\b[^>]*>/i, (head) => head + policy)
     : html.replace(/<html\b[^>]*>/i, (tag) => tag + '<head>' + policy + '</head>')
 }
-
-const POLL_MS = 1500
 
 export function SimulationTrainerPage() {
   const { lectureId } = useParams<{ lectureId?: string }>()
@@ -28,6 +28,7 @@ export function SimulationTrainerPage() {
   const [simulation, setSimulation] = useState<Simulation | null>(null)
   const [reset, setReset] = useState(0)
   const [showCode, setShowCode] = useState(false)
+  const [log, setLog] = useState<SimulationLogEvent[]>([])
 
   const generating = simulation?.status === 'generating' || simulation?.pending === true
   // While the model streams HTML we can show a live draft of the app once it
@@ -37,12 +38,14 @@ export function SimulationTrainerPage() {
       ? simulation.draft_html
       : ''
 
-  // Load (or resume polling) a simulation by id — works even after leaving the page,
+  // Load (or resume) a simulation by id — works even after leaving the page,
   // because the backend keeps generating in the background.
   const loadSimulation = useCallback(async (id: string, active: () => boolean) => {
     try {
       const data = await api.getSimulation(id)
-      if (active()) setSimulation(data)
+      if (!active()) return
+      setSimulation(data)
+      if (data.events?.length) setLog(data.events)
     } catch (e) {
       if (active()) setError((e as Error).message)
     }
@@ -56,16 +59,43 @@ export function SimulationTrainerPage() {
     return () => { alive = false }
   }, [savedId, simulation?.trainer_id, simulation?.status, loadSimulation])
 
-  // Poll while generation is in progress (the server thread keeps working even
-  // if the user switches tabs/pages and comes back).
+  // Subscribe to the server-sent progress stream while generation is running.
+  // Falls back to polling if EventSource is not available (e.g. tests).
   useEffect(() => {
     if (!generating || !simulation?.trainer_id) return
-    let alive = true
     const id = simulation.trainer_id
-    const timer = window.setInterval(() => {
-      void loadSimulation(id, () => alive)
-    }, POLL_MS)
-    return () => { alive = false; window.clearInterval(timer) }
+    let alive = true
+    let timer: number | undefined
+
+    if (typeof EventSource !== 'undefined') {
+      const source = new EventSource(`/api/trainer/${id}/events`)
+      source.onmessage = (message) => {
+        if (!alive) return
+        try {
+          const data = JSON.parse(message.data)
+          if (data.events?.length) setLog(data.events)
+          if (data.status === 'ready') {
+            setSimulation({ trainer_id: id, status: 'ready', title: data.title || '', html: data.html || '', events: data.events })
+            source.close()
+          } else if (data.status === 'error') {
+            setSimulation({ trainer_id: id, status: 'error', title: '', html: '', error: data.error, events: data.events })
+            source.close()
+          } else if (data.status === 'generating') {
+            setSimulation((prev) => (prev && prev.trainer_id === id ? {
+              ...prev,
+              status: 'generating',
+              progress: { chars: Number(data.chars || 0), stage: data.stage || '' },
+            } : prev))
+          }
+        } catch { /* ignore malformed events */ }
+      }
+      source.onerror = () => { source.close() }
+      return () => { alive = false; source.close() }
+    }
+
+    // Poll fallback
+    timer = window.setInterval(() => { void loadSimulation(id, () => alive) }, 1500)
+    return () => { alive = false; if (timer) window.clearInterval(timer) }
   }, [generating, simulation?.trainer_id, loadSimulation])
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
@@ -78,6 +108,7 @@ export function SimulationTrainerPage() {
     setParams({})
     setError('')
     setShowCode(false)
+    setLog([])
   }
 
   function onPick(e: React.ChangeEvent<HTMLInputElement>) {
@@ -97,6 +128,7 @@ export function SimulationTrainerPage() {
       // survives navigation and the user can return to it.
       setSimulation({ ...result, status: result.status ?? 'generating' })
       setParams({ simulation: result.trainer_id })
+      setLog([])
     } catch (e) {
       setError((e as Error).message)
     } finally { setLoading(false) }
@@ -111,6 +143,10 @@ export function SimulationTrainerPage() {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+
+  const progress = simulation?.progress
+  const chars = progress?.chars ?? simulation?.draft_chars ?? 0
+  const stage = progress?.stage || ''
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-8">
@@ -130,12 +166,8 @@ export function SimulationTrainerPage() {
       </div>
       {generating && <p role="status" className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">
         Тренажёр генерируется в фоне. Можно перейти на другую вкладку или страницу — генерация продолжится, а карточка появится в списке тренажёров.
-        {simulation?.draft_chars ? ` Получено ${simulation.draft_chars.toLocaleString('ru-RU')} символов.` : ''}
+        {chars ? ` Получено ${chars.toLocaleString('ru-RU')} символов.` : ''}
       </p>}
-      {draftHtml && <section className="mb-4 space-y-2">
-        <p className="text-xs text-neutral-500">Предпросмотр — приложение ещё дописывается…</p>
-        <iframe key={'draft-' + reset} title="Предпросмотр симуляции" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={isolatedHtml(draftHtml)} className="block w-full rounded-xl border border-neutral-200 bg-white" style={{ height: 'max(760px, 85vh)' }} />
-      </section>}
       {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">{error}</p>}
       {preview && <details open={!simulation} className="mb-5 rounded-xl border border-neutral-200 p-3">
         <summary className="cursor-pointer text-sm">Фото лекции</summary>
@@ -146,6 +178,21 @@ export function SimulationTrainerPage() {
           {simulation.error || 'Не удалось создать тренажёр. Попробуйте ещё раз.'}
         </p>
       )}
+
+      {generating && <div className="mb-4 grid gap-4 lg:grid-cols-[1fr_320px]">
+        <section className="min-w-0 space-y-2">
+          {draftHtml
+            ? <>
+                <p className="text-xs text-neutral-500">Предпросмотр — приложение ещё дописывается…</p>
+                <SimulationHost html={draftHtml} resetKey={reset} />
+              </>
+            : <div className="rounded-xl border border-neutral-200 bg-white p-4 text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+                Модель пишет приложение. Первые строки HTML появятся здесь, как только начнут приходить.
+              </div>}
+        </section>
+        <GenerationLog events={log} chars={chars} stage={stage} active={generating} />
+      </div>}
+
       {simulation && simulation.status === 'ready' && simulation.html && <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">{simulation.title}</h2>
@@ -156,7 +203,7 @@ export function SimulationTrainerPage() {
             <button onClick={download} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white">Скачать HTML</button>
           </div>
         </div>
-        <iframe key={simulation.trainer_id + '-' + reset} title="Интерактивная симуляция" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={isolatedHtml(simulation.html)} className="block w-full rounded-xl border border-neutral-200 bg-white" style={{ height: 'max(760px, 85vh)' }} />
+        <SimulationHost html={simulation.html} resetKey={reset} />
         {showCode && <textarea readOnly aria-label="Исходный код приложения" value={simulation.html} className="h-72 w-full rounded-xl border p-3 font-mono text-xs" />}
       </section>}
     </div>

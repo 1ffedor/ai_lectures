@@ -12,6 +12,23 @@ from app.config import Settings
 ProgressCallback = Callable[[str, int], None]
 
 
+def _stage_for(html: str) -> str:
+    """Human-readable stage of the streaming HTML, for the progress log."""
+    if re.search(r'</script\s*>', html, re.I):
+        return 'Готово: HTML и скрипты получены'
+    if re.search(r'<script\b', html, re.I):
+        return 'Пишем логику (JavaScript)…'
+    if re.search(r'</style\s*>', html, re.I):
+        return 'Пишем разметку (HTML)…'
+    if re.search(r'<style\b', html, re.I):
+        return 'Пишем стили (CSS)…'
+    if re.search(r'<body\b', html, re.I):
+        return 'Пишем разметку (HTML)…'
+    if re.search(r'<head\b', html, re.I):
+        return 'Пишем заголовок и стили…'
+    return 'Модель отвечает…'
+
+
 SYSTEM_PROMPT = """
 Ты получаешь фотографию учебного материала. Верни только полный исходный код
 одного работающего HTML5 мини-приложения на русском языке. Не используй тесты,
