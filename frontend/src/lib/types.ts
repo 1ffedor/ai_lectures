@@ -45,6 +45,17 @@ export type SavedTrainer = {
   image_available: boolean
 }
 
+export type SimulationProgress = {
+  chars: number
+  stage: string
+}
+
+export type SimulationLogEvent = {
+  t: number
+  stage: string
+  chars: number
+}
+
 export type SimulationState = {
   trainer_id: string
   status?: 'ready' | 'generating' | 'error' | string
@@ -55,6 +66,9 @@ export type SimulationState = {
   // Partial HTML streamed while the model is still generating.
   draft_html?: string
   draft_chars?: number
+  // Live progress (chars written so far + human readable stage) and the log.
+  progress?: SimulationProgress | null
+  events?: SimulationLogEvent[]
 }
 
 export type SyncAction = 'add' | 'update' | 'replace' | 'attach' | 'keep'
