@@ -23,7 +23,7 @@ export function GenerationLog({
       className="h-fit rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm dark:border-neutral-800 dark:bg-neutral-900"
     >
       <div className="mb-3 flex items-center gap-2">
-        {active && <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-indigo-500" aria-hidden="true" />}
+        {active && <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-brand-primary" aria-hidden="true" />}
         <h2 className="font-semibold">Журнал генерации</h2>
       </div>
       <p className="mb-3 rounded-lg bg-white px-3 py-2 text-neutral-700 dark:bg-neutral-950 dark:text-neutral-200">

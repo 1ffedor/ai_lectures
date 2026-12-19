@@ -61,7 +61,7 @@ export function LectureChat({ lectureId, page, region, selecting, visible, onSel
         </div>}
         {messages.map((message, index) => (
           <div key={index} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[94%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${message.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-neutral-100 text-neutral-950 dark:bg-neutral-800 dark:text-neutral-50'}`}>
+            <div className={`max-w-[94%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${message.role === 'user' ? 'bg-brand-primary text-white' : 'bg-neutral-100 text-neutral-950 dark:bg-neutral-800 dark:text-neutral-50'}`}>
               {message.image && <img src={message.image} alt="Отправленный фрагмент" className="mb-2 max-h-36 w-full rounded-lg bg-white object-contain" />}
               <p className="whitespace-pre-wrap break-words">{message.content}</p>
             </div>
@@ -72,18 +72,18 @@ export function LectureChat({ lectureId, page, region, selecting, visible, onSel
       </div>
       <form onSubmit={send} className="shrink-0 space-y-2 border-t border-neutral-200 p-3 dark:border-neutral-700">
         {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-        {region && <div className="flex items-center gap-2 rounded-lg border border-indigo-200 p-2 dark:border-indigo-800">
+        {region && <div className="flex items-center gap-2 rounded-lg border border-brand-border-light p-2 dark:border-indigo-800">
           <img src={region.image} alt="Выделенная область" className="h-12 w-16 rounded bg-white object-contain" />
           <span className="min-w-0 flex-1 text-xs">Выделенная область · лист {region.page + 1}</span>
           <button type="button" onClick={onClearRegion} aria-label="Убрать выделенную область" className="px-2 text-neutral-500">×</button>
         </div>}
-        <button type="button" onClick={onSelectRegion} disabled={loading} aria-pressed={selecting} className={`w-full rounded-lg border px-3 py-2 text-left text-xs font-medium ${selecting ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' : 'border-neutral-200 text-indigo-600 dark:border-neutral-700 dark:text-indigo-300'}`}>
+        <button type="button" onClick={onSelectRegion} disabled={loading} aria-pressed={selecting} className={`w-full rounded-lg border px-3 py-2 text-left text-xs font-medium ${selecting ? 'border-brand-primary bg-indigo-50 text-brand-primary-hover dark:bg-indigo-950 dark:text-indigo-300' : 'border-neutral-200 text-brand-primary dark:border-neutral-700 dark:text-indigo-300'}`}>
           {selecting ? 'Проведи прямоугольник по листу' : '▧ Выделить область на лекции'}
         </button>
         <textarea value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={3000} rows={2}
-          aria-label="Вопрос DeepSeek" placeholder="Задай вопрос…" className="w-full resize-none rounded-xl border border-neutral-300 bg-neutral-50 p-3 text-sm outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-950"
+          aria-label="Вопрос DeepSeek" placeholder="Задай вопрос…" className="w-full resize-none rounded-xl border border-neutral-300 bg-neutral-50 p-3 text-sm outline-none focus:border-brand-primary dark:border-neutral-700 dark:bg-neutral-950"
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-        <button type="submit" disabled={loading || selecting || !question.trim()} className="w-full rounded-xl bg-indigo-600 py-2 text-sm font-medium text-white disabled:opacity-40">Отправить</button>
+        <button type="submit" disabled={loading || selecting || !question.trim()} className="w-full rounded-xl bg-brand-primary py-2 text-sm font-medium text-white disabled:opacity-40">Отправить</button>
       </form>
     </aside>
   )

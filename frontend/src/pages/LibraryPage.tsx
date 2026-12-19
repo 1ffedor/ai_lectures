@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { Discipline, Lecture } from '../lib/types'
@@ -14,20 +14,48 @@ type DeleteTarget = { kind: 'lecture'; item: Lecture } | { kind: 'discipline'; i
 
 /** Secondary lecture actions collapse into a compact "⋯" menu on every screen size. */
 function LectureMenu({ lecture }: { lecture: Lecture }) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  // Close on outside click and Escape, like a native menu.
+  useEffect(() => {
+    if (!open) return
+    function onDown(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const item = 'rounded-lg px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800'
+
   return (
-    <details className="relative">
-      <summary
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
         aria-label={`Другие действия: ${lecture.title}`}
-        className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-lg border border-neutral-200 text-neutral-600 transition-colors hover:border-brand-primary hover:text-brand-primary dark:border-neutral-700 dark:text-neutral-300 [&::-webkit-details-marker]:hidden"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="grid h-8 w-8 place-items-center rounded-lg border border-neutral-200 text-neutral-600 transition-colors hover:border-brand-primary hover:text-brand-primary dark:border-neutral-700 dark:text-neutral-300"
       >
         <span aria-hidden="true">⋯</span>
-      </summary>
-      <div className="absolute right-0 z-20 mt-1 flex w-52 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
-        <Link to={`/lectures/${lecture.id}/scan`} className="rounded-lg px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-800">Сканировать доску</Link>
-        <Link to={`/lectures/${lecture.id}/trainers`} className="rounded-lg px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-800">Сохранённые тренажёры</Link>
-        <Link to={`/trainer/${lecture.id}`} className="rounded-lg px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-800">Тренажёр из фото</Link>
-      </div>
-    </details>
+      </button>
+      {open && (
+        <div role="menu" aria-label={`Действия: ${lecture.title}`} className="absolute right-0 z-20 mt-1 flex w-52 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+          <Link role="menuitem" to={`/lectures/${lecture.id}/scan`} onClick={() => setOpen(false)} className={item}>Сканировать доску</Link>
+          <Link role="menuitem" to={`/lectures/${lecture.id}/trainers`} onClick={() => setOpen(false)} className={item}>Сохранённые тренажёры</Link>
+          <Link role="menuitem" to={`/trainer/${lecture.id}`} onClick={() => setOpen(false)} className={item}>Тренажёр из фото</Link>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -234,7 +262,7 @@ export function LibraryPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="min-w-0 truncate text-lg font-semibold">{d.title}</h2>
-                  <span className="shrink-0 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-brand-primary dark:bg-indigo-950 dark:text-indigo-200">
+                  <span className="shrink-0 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-brand-primary dark:bg-indigo-950 dark:text-brand-border-light">
                     {items.length} {items.length === 1 ? 'лекция' : items.length >= 2 && items.length <= 4 ? 'лекции' : 'лекций'}
                   </span>
                 </div>

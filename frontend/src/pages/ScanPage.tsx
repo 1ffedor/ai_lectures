@@ -122,7 +122,7 @@ export function ScanPage() {
 
   return (
     <div className="mx-auto max-w-3xl p-4 sm:p-8 animate-fade-up">
-      <Link to="/" className="text-sm text-indigo-600 hover:underline">
+      <Link to="/" className="text-sm text-brand-primary hover:underline">
         ← Библиотека
       </Link>
       <h1 className="mt-5 mb-3 text-2xl sm:text-3xl">Сканирование доски</h1>
@@ -150,7 +150,7 @@ export function ScanPage() {
           <button
             onClick={analyse}
             disabled={loading}
-            className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="rounded-xl bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primary-hover disabled:opacity-50"
           >
             {loading ? 'Анализ…' : processed ? 'Проанализировать заново' : 'Обработать'}
           </button>
@@ -174,12 +174,12 @@ export function ScanPage() {
             </figure>
           )}
           {processed && scan && (
-            <figure className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm dark:border-indigo-900 dark:bg-neutral-900">
+            <figure className="overflow-hidden rounded-2xl border border-brand-border-light bg-white shadow-sm dark:border-indigo-900 dark:bg-neutral-900">
               <figcaption className="flex items-center justify-between border-b border-neutral-100 px-3 py-1.5 text-xs text-neutral-500 dark:border-neutral-800">
                 <span>После обработки: конспект со схемами</span>
                 <button
                   onClick={() => setShowProcessed((v) => !v)}
-                  className="text-indigo-600 hover:underline"
+                  className="text-brand-primary hover:underline"
                 >
                   {showProcessed ? 'скрыть' : 'показать'}
                 </button>
@@ -199,7 +199,7 @@ export function ScanPage() {
       {scan && (
         <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
           {Number(scan.info?.duplicates_removed || 0) > 0 && (
-            <p className="mb-3 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700 dark:bg-neutral-800 dark:text-indigo-300">
+            <p className="mb-3 rounded-lg bg-indigo-50 p-3 text-sm text-brand-primary-hover dark:bg-neutral-800 dark:text-indigo-300">
               Совпадающие записи удалены из нового снимка. Сохранённые страницы не изменены.
             </p>
           )}
@@ -227,7 +227,7 @@ export function ScanPage() {
                 className="flex items-start justify-between gap-3 rounded-xl border border-neutral-100 px-3 py-2 text-sm dark:border-neutral-800"
               >
                 <span className="min-w-0">
-                  <span className="mr-2 inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-xs text-indigo-700 dark:bg-neutral-800 dark:text-indigo-300">
+                  <span className="mr-2 inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-xs text-brand-primary-hover dark:bg-neutral-800 dark:text-indigo-300">
                     {ACTION_LABEL[item.action] ?? item.action}
                     {typeof item.confidence === 'number' && item.confidence < 0.6 && (
                       <span title="Низкая уверенность">⚠</span>
@@ -243,7 +243,7 @@ export function ScanPage() {
                 <button
                   onClick={() => cycleAction(i)}
                   disabled={!item.new}
-                  className="shrink-0 text-xs text-neutral-500 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="shrink-0 text-xs text-neutral-500 hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   изменить
                 </button>
@@ -267,7 +267,7 @@ export function ScanPage() {
             <button
               onClick={apply}
               disabled={loading || (needsReview && !reviewed)}
-              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="rounded-xl bg-brand-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-primary-hover disabled:opacity-50"
             >
               Применить к конспекту
             </button>

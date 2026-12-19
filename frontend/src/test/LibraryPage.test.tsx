@@ -110,10 +110,22 @@ describe('LibraryPage', () => {
     expect(screen.getByText(/Листов: 3/)).toBeInTheDocument()
     // primary action leads to the notebook; secondary ones live in the ⋯ menu
     expect(screen.getByRole('link', { name: 'Открыть' })).toHaveAttribute('href', '/lectures/l1')
-    const menu = screen.getByText('⋯').closest('details') as HTMLElement
-    expect(menu).not.toBeNull()
-    expect(menu.textContent).toContain('Сканировать доску')
-    expect(menu.textContent).toContain('Сохранённые тренажёры')
+    const trigger = screen.getByRole('button', { name: 'Другие действия: Механика' })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Сканировать доску' })).toHaveAttribute('href', '/lectures/l1/scan')
+    expect(screen.getByRole('menuitem', { name: 'Сохранённые тренажёры' })).toBeInTheDocument()
+    // Escape closes the menu
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    // a click outside closes it too
+    fireEvent.click(trigger)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     // department link in the hero
     expect(screen.getByRole('link', { name: 'Кафедра ИУ-3' })).toHaveAttribute('href', 'https://www.itbmstu.ru/')
     vi.unstubAllGlobals()

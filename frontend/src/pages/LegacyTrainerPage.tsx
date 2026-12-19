@@ -130,7 +130,7 @@ export function LegacyTrainerPage() {
 
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-8 animate-fade-up">
-      <Link to="/" className="text-sm text-indigo-600 hover:underline">
+      <Link to="/" className="text-sm text-brand-primary hover:underline">
         ← Библиотека
       </Link>
       <div className="mt-3 grid gap-6 lg:grid-cols-[1fr_300px]">
@@ -142,7 +142,7 @@ export function LegacyTrainerPage() {
           </p>
 
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            <Link to={lectureId ? `/lectures/${lectureId}/trainers` : '/trainers'} className="rounded-xl border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">Сохранённые тренажёры</Link>
+            <Link to={lectureId ? `/lectures/${lectureId}/trainers` : '/trainers'} className="rounded-xl border border-brand-border-light px-4 py-2 text-sm font-medium text-brand-primary hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">Сохранённые тренажёры</Link>
             <button
               onClick={() => inputRef.current?.click()}
               className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm hover:border-indigo-400 dark:border-neutral-700 dark:bg-neutral-900"
@@ -180,7 +180,7 @@ export function LegacyTrainerPage() {
               <button
                 onClick={analyze}
                 disabled={loading}
-                className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="rounded-xl bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-primary-hover disabled:opacity-50"
               >
                 {loading ? 'Анализ…' : 'Сделать модель'}
               </button>
@@ -242,7 +242,7 @@ export function LegacyTrainerPage() {
                   <button
                     onClick={generate}
                     disabled={loading}
-                    className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                    className="rounded-xl bg-brand-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-primary-hover disabled:opacity-50"
                   >
                     {loading ? 'Собираем модель…' : 'Собрать модель'}
                   </button>
@@ -253,7 +253,7 @@ export function LegacyTrainerPage() {
                 <button
                   onClick={generate}
                   disabled={loading}
-                  className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                  className="rounded-xl bg-brand-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-primary-hover disabled:opacity-50"
                 >
                   {loading ? 'Собираем модель…' : 'Собрать модель'}
                 </button>
@@ -282,7 +282,7 @@ export function LegacyTrainerPage() {
               {logs.length > 0 && (
                 <button
                   onClick={() => setLogs([])}
-                  className="text-[11px] text-neutral-400 hover:text-indigo-600"
+                  className="text-[11px] text-neutral-400 hover:text-brand-primary"
                 >
                   очистить
                 </button>
@@ -312,8 +312,8 @@ export function LegacyTrainerPage() {
                 </div>
               ))}
               {loading && (
-                <div className="mt-1 flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
-                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
+                <div className="mt-1 flex items-center gap-1.5 text-brand-primary dark:text-indigo-400">
+                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-brand-primary" />
                   ждём ответ модели…
                 </div>
               )}

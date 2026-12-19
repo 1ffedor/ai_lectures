@@ -150,21 +150,21 @@ export function SimulationTrainerPage() {
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-8">
-      <Link to="/" className="text-sm text-indigo-600 hover:underline">← Библиотека</Link>
+      <Link to="/" className="text-sm text-brand-primary hover:underline">← Библиотека</Link>
       <h1 className="mt-5 mb-3 text-2xl sm:text-3xl">Интерактивная лаборатория из фото</h1>
       <p className="mb-6 text-sm text-neutral-500">Загрузи фото доски и запусти работающую модель изучаемой темы.</p>
       <div className="mb-4 flex flex-wrap gap-2">
-        <Link to={lectureId ? `/lectures/${lectureId}/trainers` : '/trainers'} className="rounded-xl border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">Сохранённые тренажёры</Link>
+        <Link to={lectureId ? `/lectures/${lectureId}/trainers` : '/trainers'} className="rounded-xl border border-brand-border-light px-4 py-2 text-sm font-medium text-brand-primary hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300">Сохранённые тренажёры</Link>
         <button disabled={loading || generating} onClick={() => inputRef.current?.click()} className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-50 dark:bg-neutral-900">
           {file ? 'Выбрать другое фото' : 'Выбрать фото'}
         </button>
         <span className="hidden self-center text-xs text-neutral-400 sm:inline">или Ctrl+V (вставьте фото из буфера)</span>
         <input ref={inputRef} type="file" accept="image/*" onChange={onPick} className="hidden" />
-        {file && <button onClick={generate} disabled={loading || generating} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+        {file && <button onClick={generate} disabled={loading || generating} className="rounded-xl bg-brand-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
           {loading ? 'Создаём…' : generating ? 'Генерация…' : 'Сделать тренажёр'}
         </button>}
       </div>
-      {generating && <p role="status" className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">
+      {generating && <p role="status" className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm text-brand-primary-hover">
         Тренажёр генерируется в фоне. Можно перейти на другую вкладку или страницу — генерация продолжится, а карточка появится в списке тренажёров.
         {chars ? ` Получено ${chars.toLocaleString('ru-RU')} символов.` : ''}
       </p>}
@@ -200,7 +200,7 @@ export function SimulationTrainerPage() {
             <span className="self-center text-xs text-neutral-500">Сохранён в библиотеке</span>
             <button onClick={() => setReset((n) => n + 1)} className="rounded-lg border px-3 py-2 text-sm">Сбросить</button>
             <button onClick={() => setShowCode(!showCode)} className="rounded-lg border px-3 py-2 text-sm">{showCode ? 'Скрыть код' : 'Исходный код'}</button>
-            <button onClick={download} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white">Скачать HTML</button>
+            <button onClick={download} className="rounded-lg bg-brand-primary px-3 py-2 text-sm text-white">Скачать HTML</button>
           </div>
         </div>
         <SimulationHost html={simulation.html} resetKey={reset} />
