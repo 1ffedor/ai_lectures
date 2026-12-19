@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, notebookPdfUrl } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../components/ui/Toast'
 import { usePageTitle } from '../lib/useTheme'
+import { ArrowIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectangleIcon, SelectIcon, TrainerIcon } from '../components/ui/icons'
 import { redoHistory, undoHistory, pushHistory, type History } from '../lib/history'
 
 const PAPERS = [
@@ -24,6 +25,10 @@ const DRAW_TOOLS: { id: DrawTool; label: string; shortcut: string }[] = [
   { id: 'ellipse', label: 'Овал', shortcut: 'E' }, { id: 'eraser', label: 'Ластик', shortcut: 'X' },
   { id: 'trainer', label: 'Тренажёр по фрагменту', shortcut: 'T' },
 ]
+
+const TOOL_ICONS: Record<DrawTool, ComponentType<{ className?: string }>> = {
+  select: SelectIcon, pen: PenIcon, line: LineIcon, arrow: ArrowIcon, rectangle: RectangleIcon, ellipse: EllipseIcon, eraser: EraserIcon, trainer: TrainerIcon, region: SelectIcon,
+}
 
 const TOOL_BY_KEY: Record<string, DrawTool> = { v: 'select', p: 'pen', l: 'line', a: 'arrow', r: 'rectangle', e: 'ellipse', x: 'eraser', t: 'trainer' }
 
@@ -500,21 +505,27 @@ export function NotebookPage() {
 
   const toolsPanel = (
     <div className="space-y-4 p-4 text-sm">
-      <div className="flex flex-wrap gap-1.5">
-        {DRAW_TOOLS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={tool === item.id}
-            title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
-            onClick={() => { setTool(item.id); setSelectedId(null); setSelectedIds([]) }}
-            className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              tool === item.id ? 'bg-brand-primary text-white' : 'border border-neutral-200 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Инструменты рисования">
+        {DRAW_TOOLS.map((item) => {
+          const Icon = TOOL_ICONS[item.id]
+          const active = tool === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={active}
+              aria-label={item.label}
+              title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
+              onClick={() => { setTool(item.id); setSelectedId(null); setSelectedIds([]) }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                active ? 'bg-brand-primary text-white' : 'border border-neutral-200 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
       </div>
       <label className="flex items-center justify-between gap-2 text-xs">
         Цвет

@@ -250,6 +250,19 @@ describe('NotebookPage trainer widget on a board region', () => {
   })
 })
 
+describe('NotebookPage tool buttons', () => {
+  it('renders an icon next to each tool label', async () => {
+    mockServer()
+    renderNotebook()
+    await screen.findByText('Кинематика')
+    for (const name of ['Выбор', 'Ручка', 'Линия', 'Стрелка', 'Прямоугольник', 'Овал', 'Ластик', 'Тренажёр по фрагменту']) {
+      const button = toolButton(name)
+      expect(button.querySelector('svg')).not.toBeNull()
+      expect(button.textContent).toContain(name)
+    }
+  })
+})
+
 describe('NotebookPage toolbar', () => {
   it('applies fit-width, 100% and sheet zoom modes from the toolbar', async () => {
     mockServer()
