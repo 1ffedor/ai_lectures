@@ -26,4 +26,11 @@ describe('brand header (#43)', () => {
     }
     expect(document.querySelector('img[src="/iu3-logo.webp"]')).not.toBeNull()
   })
+
+  it('hides the site header in embedded mode (?embed=1), as used by the presentation', () => {
+    window.history.replaceState(null, '', '/?embed=1')
+    render(<App />)
+    expect(document.querySelector('header.app-header')).toBeNull()
+    window.history.replaceState(null, '', '/')
+  })
 })

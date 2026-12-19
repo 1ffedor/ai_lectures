@@ -23,6 +23,11 @@ type SlideCtx = {
 
 type DemoRoute = { id: string; label: string; path: string; hint: string }
 
+/** The app hides its site header when `?embed=1` is present (see App.tsx). */
+function embedPath(path: string): string {
+  return `${path}${path.includes('?') ? '&' : '?'}embed=1`
+}
+
 const DEMO_ROUTES: DemoRoute[] = [
   { id: 'library', label: 'Библиотека', path: '/', hint: 'Дисциплины и лекции: создайте предмет и лекцию — дальше «Сканировать» и тетрадь.' },
   { id: 'schedule', label: 'Расписание', path: '/schedule', hint: 'Загрузите расписание (.ics, CSV, XLSX) — предметы появятся в библиотеке.' },
@@ -256,6 +261,8 @@ function DemoSlide(_props: SlideCtx) {
   const route = DEMO_ROUTES.find((r) => r.id === routeId) ?? DEMO_ROUTES[0]
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const url = `${origin}${route.path}`
+  // The embedded app hides its site header (no double chrome, no nested scroll).
+  const embedSrc = embedPath(route.path)
 
   useEffect(() => {
     if (!live) return
@@ -311,13 +318,15 @@ function DemoSlide(_props: SlideCtx) {
         </div>
         <div className="pres-frame-wrap">
           {live ? (
-            <iframe
-              key={`${routeId}-${reloadKey}`}
-              src={route.path}
-              title={`BoardSync AI — ${route.label}`}
-              aria-label={`Экран «${route.label}» приложения BoardSync AI`}
-              tabIndex={0}
-            />
+            <div className="pres-frame-zoom">
+              <iframe
+                key={`${routeId}-${reloadKey}`}
+                src={embedSrc}
+                title={`BoardSync AI — ${route.label}`}
+                aria-label={`Экран «${route.label}» приложения BoardSync AI`}
+                tabIndex={0}
+              />
+            </div>
           ) : (
             <div className="pres-frame-poster">
               <button type="button" className="pres-poster-play" onClick={() => { setReloadKey((k) => k + 1); setLive(true) }}>
@@ -584,6 +593,31 @@ export function PresentationPage() {
     const timer = window.setTimeout(() => setLeaving(null), 560)
     return () => window.clearTimeout(timer)
   }, [leaving, index])
+
+  // Lock the outer page while the deck is open. Focusing/scrolling inside the
+  // scaled iframe makes browsers scroll the parent document, which pushed the
+  // 1600×900 stage out of the viewport (header and demo hint got cut off).
+  useEffect(() => {
+    const html = document.documentElement
+    const body = document.body
+    const prevHtmlOverflow = html.style.overflow
+    const prevBodyOverflow = body.style.overflow
+    const prevScrollRestoration = history.scrollRestoration
+    html.style.overflow = 'hidden'
+    body.style.overflow = 'hidden'
+    try { history.scrollRestoration = 'manual' } catch { /* ignore */ }
+    const reset = () => { if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0) }
+    reset()
+    window.addEventListener('scroll', reset, { passive: true })
+    // Focusing the embedded app can also scroll the parent on some browsers.
+    window.addEventListener('focusin', () => window.requestAnimationFrame(reset))
+    return () => {
+      html.style.overflow = prevHtmlOverflow
+      body.style.overflow = prevBodyOverflow
+      try { history.scrollRestoration = prevScrollRestoration } catch { /* ignore */ }
+      window.removeEventListener('scroll', reset)
+    }
+  }, [])
 
   const openMenu = useCallback(() => {
     setMenuOpen(true)

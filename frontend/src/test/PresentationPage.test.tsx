@@ -85,10 +85,10 @@ describe('PresentationPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Запустить экран' })[0])
     const frame = screen.getByTitle('BoardSync AI — Библиотека')
     expect(frame.tagName).toBe('IFRAME')
-    expect(frame).toHaveAttribute('src', '/')
+    expect(frame).toHaveAttribute('src', '/?embed=1')
 
     // Switching tabs swaps the embedded route.
     fireEvent.click(screen.getByRole('tab', { name: 'Тренажёр' }))
-    expect(screen.getByTitle('BoardSync AI — Тренажёр')).toHaveAttribute('src', '/trainer')
+    expect(screen.getByTitle('BoardSync AI — Тренажёр')).toHaveAttribute('src', '/trainer?embed=1')
   })
 })
