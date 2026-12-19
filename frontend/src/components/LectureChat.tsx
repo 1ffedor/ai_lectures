@@ -47,11 +47,11 @@ export function LectureChat({ lectureId, page, region, selecting, visible, onSel
     <aside hidden={!visible} data-testid="lecture-chat" className={`${visible ? 'flex' : 'hidden'} h-full min-h-0 w-full flex-col bg-white dark:bg-neutral-900`} aria-label="Чат DeepSeek">
       <header className="flex shrink-0 items-center justify-between border-b border-neutral-200 px-4 py-2.5 dark:border-neutral-700">
         <div>
-          <h2 className="text-sm font-semibold">Помощник DeepSeek</h2>
-          <p className="text-xs text-neutral-500">По материалам лекции</p>
+          <h2 className="text-base font-semibold">Помощник DeepSeek</h2>
+          <p className="text-sm text-neutral-500">По материалам лекции</p>
         </div>
         <div className="flex gap-2">
-          {messages.length > 0 && <button onClick={() => setMessages([])} disabled={loading} className="text-xs text-neutral-500 disabled:opacity-50">Очистить</button>}
+          {messages.length > 0 && <button onClick={() => setMessages([])} disabled={loading} className="text-sm text-neutral-500 disabled:opacity-50">Очистить</button>}
           <button onClick={onClose} aria-label="Закрыть чат" className="rounded-lg px-2 py-1 text-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800">×</button>
         </div>
       </header>
@@ -67,17 +67,17 @@ export function LectureChat({ lectureId, page, region, selecting, visible, onSel
             </div>
           </div>
         ))}
-        {loading && <p className="text-xs text-neutral-500">DeepSeek готовит ответ…</p>}
+        {loading && <p className="text-sm text-neutral-500">DeepSeek готовит ответ…</p>}
         <div ref={end} />
       </div>
       <form onSubmit={send} className="shrink-0 space-y-2 border-t border-neutral-200 p-3 dark:border-neutral-700">
-        {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         {region && <div className="flex items-center gap-2 rounded-lg border border-brand-border-light p-2 dark:border-indigo-800">
           <img src={region.image} alt="Выделенная область" className="h-12 w-16 rounded bg-white object-contain" />
-          <span className="min-w-0 flex-1 text-xs">Выделенная область · лист {region.page + 1}</span>
+          <span className="min-w-0 flex-1 text-sm">Выделенная область · лист {region.page + 1}</span>
           <button type="button" onClick={onClearRegion} aria-label="Убрать выделенную область" className="px-2 text-neutral-500">×</button>
         </div>}
-        <button type="button" onClick={onSelectRegion} disabled={loading} aria-pressed={selecting} className={`w-full rounded-lg border px-3 py-2 text-left text-xs font-medium ${selecting ? 'border-brand-primary bg-indigo-50 text-brand-primary-hover dark:bg-indigo-950 dark:text-indigo-300' : 'border-neutral-200 text-brand-primary dark:border-neutral-700 dark:text-indigo-300'}`}>
+        <button type="button" onClick={onSelectRegion} disabled={loading} aria-pressed={selecting} className={`w-full rounded-lg border px-3 py-2 text-left text-sm font-medium ${selecting ? 'border-brand-primary bg-indigo-50 text-brand-primary-hover dark:bg-indigo-950 dark:text-indigo-300' : 'border-neutral-200 text-brand-primary dark:border-neutral-700 dark:text-indigo-300'}`}>
           {selecting ? 'Проведи прямоугольник по листу' : '▧ Выделить область на лекции'}
         </button>
         <textarea value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={3000} rows={2}
