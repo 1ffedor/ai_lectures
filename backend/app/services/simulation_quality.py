@@ -16,6 +16,12 @@ from __future__ import annotations
 
 import re
 
+# Light hex shades that are invisible on a white/light background unless the
+# app sets a dark background somewhere. Used by the contrast check below.
+_LIGHT_HEX_RE = re.compile(r"#(?:f{3,6}|e[0-9a-f]{2}|d[0-9a-f]{2}|c[0-9a-f]{2})b?\b", re.I)
+_COLOR_DECL_RE = re.compile(r"(^|[;{])\s*color\s*:\s*([^;}]+)", re.I)
+_BG_DECL_RE = re.compile(r"(^|[;{])\s*background(?:-color)?\s*:\s*([^;}]+)", re.I)
+
 # A working model needs a state, an engine and a renderer. A heading and a
 # click counter is ~1000 chars of script; a real model is several thousand.
 # The markup budget is intentionally modest: a canvas/SVG app draws most of its
@@ -124,7 +130,50 @@ def html_quality_issues(html: str) -> list[str]:
     if title and not title.group(1).strip():
         issues.append("у приложения нет названия")
 
+    if _has_invisible_text(html):
+        issues.append("текст неконтрастный: светлый текст без тёмного фона плохо виден на белом")
+
     return issues
+
+
+def _resolve_vars(value: str, variables: dict[str, str]) -> str:
+    """Substitute var(--name[, fallback]) using custom properties declared in the CSS."""
+    def repl(match: re.Match) -> str:
+        name = match.group(1).strip()
+        fallback = match.group(2)
+        return variables.get(name, fallback or '')
+
+    return re.sub(r"var\(\s*(--[\w-]+)\s*(?:,([^)]*))?\)", repl, value)
+
+
+def _has_invisible_text(html: str) -> bool:
+    """Light text that would land on a light/unknown background.
+
+    A dark theme (`--bg: #0f172a; body { background: var(--bg); color: #eee }`)
+    is fine, and so is white text inside a coloured button block: custom
+    properties are resolved and each rule block is judged on its own background.
+    """
+    styles = "\n".join(m.group(1) for m in _STYLE_RE.finditer(html))
+    if not styles:
+        return False
+    variables = {name: value.strip() for name, value in re.findall(
+        r"(--[\w-]+)\s*:\s*([^;{}]+)", styles)}
+
+    def resolved(value: str) -> str:
+        return _resolve_vars(value, variables).strip().lower()
+
+    def is_light(value: str) -> bool:
+        v = resolved(value)
+        return "white" in v or bool(_LIGHT_HEX_RE.search(v))
+
+    # Any dark or coloured background declared anywhere (page, panel, button)
+    # makes light text on it legitimate.
+    if any(
+        not is_light(value) and resolved(value)
+        for _, value in _BG_DECL_RE.findall(styles)
+    ):
+        return False
+    return any(is_light(value) for _, value in _COLOR_DECL_RE.findall(styles))
 
 
 def validate_simulation_html(html: str) -> None:

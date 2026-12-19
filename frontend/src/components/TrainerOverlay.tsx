@@ -18,8 +18,8 @@ export function TrainerOverlay({ block, state, onClose, onRetry }: Props) {
       role="dialog"
       aria-label={`Тренажёр: ${title}`}
       data-testid="trainer-overlay"
-      className="pointer-events-auto flex w-[min(92vw,620px)] flex-col overflow-hidden rounded-2xl border border-brand-border-light bg-white shadow-2xl dark:border-indigo-800 dark:bg-neutral-900"
-      style={{ maxHeight: `min(78vh, ${Math.max(340, Math.round(block.h * 1.6))}px)` }}
+      className="pointer-events-auto flex w-[min(96vw,1100px)] flex-col overflow-hidden rounded-2xl border border-brand-border-light bg-white shadow-2xl dark:border-indigo-800 dark:bg-neutral-900"
+      style={{ maxHeight: `min(82vh, ${Math.max(460, Math.round(block.h * 2))}px)` }}
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-neutral-200 px-3 py-2 dark:border-neutral-700">
         <span className="rounded-full bg-brand-primary px-2 py-0.5 text-[11px] font-semibold text-white">Тренажёр</span>

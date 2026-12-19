@@ -149,7 +149,7 @@ export function SimulationTrainerPage() {
   const stage = progress?.stage || ''
 
   return (
-    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-8">
       <Link to="/" className="text-sm text-brand-primary hover:underline">← Библиотека</Link>
       <h1 className="mt-5 mb-3 text-2xl sm:text-3xl">Интерактивная лаборатория из фото</h1>
       <p className="mb-6 text-sm text-neutral-500">Загрузи фото доски и запусти работающую модель изучаемой темы.</p>

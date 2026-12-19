@@ -53,6 +53,25 @@ def test_empty_answer_is_rejected():
     assert html_quality_issues('') and html_quality_issues('   ')
 
 
+def _with_style(html: str, css: str) -> str:
+    return html.replace('<head>', '<head><style>' + css + '</style>')
+
+
+def test_light_text_without_dark_background_is_rejected():
+    html = _with_style(_good_html('T'), 'body { color: #ffffff; background: #ffffff; }')
+    assert any('неконтрастный' in i for i in html_quality_issues(html))
+
+
+def test_dark_theme_with_light_text_is_allowed():
+    css = ':root { --bg: #0f172a; --ink: #e5e7eb; } body { background: var(--bg); color: var(--ink); }'
+    assert html_quality_issues(_with_style(_good_html('T'), css)) == []
+
+
+def test_white_button_text_on_blue_button_is_allowed():
+    css = '.go { background: #2a63f6; color: #fff; }'
+    assert html_quality_issues(_with_style(_good_html('T'), css)) == []
+
+
 def test_stream_simulation_rejects_low_quality_app(monkeypatch):
     """A structurally complete but hollow app must not become a ready trainer."""
     stub = '<!doctype html><html><head><title>T</title></head><body><script>1</script></body></html>'
