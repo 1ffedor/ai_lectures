@@ -72,6 +72,21 @@ describe('PresentationPage', () => {
     expect(screen.queryByText('Команда проекта')).not.toBeInTheDocument()
   })
 
+  it('summarizes the current MVP and realistic next steps on the roadmap slide', () => {
+    renderDeck()
+    fireEvent.keyDown(window, { key: 'End' })
+    // The roadmap is the slide right before the final one.
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    const mvp = screen.getByText('Уже в MVP')
+    expect(mvp).toBeInTheDocument()
+    expect(mvp.parentElement?.textContent).toContain('расписание')
+    expect(mvp.parentElement?.textContent).toContain('HTTPS')
+    const next = screen.getByText('Дальше')
+    expect(next.parentElement?.textContent).toContain('vision-OCR')
+    expect(next.parentElement?.textContent).toContain('оффлайн')
+    expect(screen.queryByText(/Камера на телефоне через HTTPS/)).not.toBeInTheDocument()
+  })
+
   it('starts the live app screen in a same-origin iframe on the demo slide', () => {
     renderDeck()
     fireEvent.keyDown(window, { key: 'End' })
