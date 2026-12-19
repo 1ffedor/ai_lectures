@@ -52,13 +52,13 @@ export function SavedTrainersPage() {
   const createPath = lectureId ? `/trainer/${lectureId}` : '/trainer'
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8">
-      <Link to={lectureId ? `/lectures/${lectureId}/notebook` : '/'} className="text-sm text-indigo-600 hover:underline">← {lectureId ? 'Тетрадь' : 'Библиотека'}</Link>
+      <Link to={lectureId ? `/lectures/${lectureId}/notebook` : '/'} className="text-sm text-brand-primary hover:underline">← {lectureId ? 'Тетрадь' : 'Библиотека'}</Link>
       <header className="mb-6 mt-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl">{lectureId ? 'Тренажёры лекции' : 'Мои тренажёры'}</h1>
           <p className="mt-2 text-sm text-neutral-500">Сохранённые приложения открываются сразу, без повторной генерации.</p>
         </div>
-        <Link to={createPath} className="rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white hover:bg-indigo-500">+ Создать тренажёр</Link>
+        <Link to={createPath} className="rounded-xl bg-brand-primary px-4 py-3 text-sm font-medium text-white hover:bg-brand-primary-hover">+ Создать тренажёр</Link>
       </header>
       {loading && <SkeletonList rows={3} />}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-600">{error}</p>}
@@ -81,8 +81,8 @@ export function SavedTrainersPage() {
                 <div className="flex items-center gap-2 text-xs text-neutral-500">
                   <span>{new Date(trainer.created_at).toLocaleDateString('ru-RU')}</span>
                   {generating && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                      <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2 py-0.5 text-brand-primary-hover dark:bg-indigo-950 dark:text-indigo-300">
+                      <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-brand-primary" aria-hidden="true" />
                       генерируется…
                     </span>
                   )}

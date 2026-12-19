@@ -509,7 +509,7 @@ export function NotebookPage() {
             title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
             onClick={() => { setTool(item.id); setSelectedId(null); setSelectedIds([]) }}
             className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              tool === item.id ? 'bg-indigo-600 text-white' : 'border border-neutral-200 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+              tool === item.id ? 'bg-brand-primary text-white' : 'border border-neutral-200 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
             }`}
           >
             {item.label}
@@ -523,7 +523,7 @@ export function NotebookPage() {
       <label className="flex items-center justify-between gap-2 text-xs">
         Размер линии <span className="text-neutral-500">{strokeWidth}px</span>
       </label>
-      <input type="range" aria-label="Размер линии" min={1} max={20} value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className="w-full accent-indigo-600" />
+      <input type="range" aria-label="Размер линии" min={1} max={20} value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className="w-full accent-brand-primary" />
       <p className="text-[11px] leading-relaxed text-neutral-500">
         Горячие клавиши: V/P/L/A/R/E/X/T — инструменты, +/−/0 — масштаб, PageUp/PageDown — листы,
         стрелки — двигать выделение, Ctrl+Z / Ctrl+Shift+Z — отмена и повтор, Delete — удалить.
@@ -557,7 +557,7 @@ export function NotebookPage() {
   return (
     <div className="notebook-shell flex flex-col bg-neutral-200 dark:bg-neutral-950">
       <header className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-white/80 px-3 py-2 backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/80">
-        <Link to="/" className="shrink-0 text-sm text-indigo-600 hover:underline">
+        <Link to="/" className="shrink-0 text-sm text-brand-primary hover:underline">
           ← Библиотека
         </Link>
         <span className="min-w-0 flex-1 truncate font-medium sm:flex-none">{lecture.title}</span>
@@ -602,7 +602,7 @@ export function NotebookPage() {
                 aria-pressed={viewStyle === item.id}
                 onClick={() => changeViewStyle(item.id)}
                 data-testid={`view-style-${item.id}`}
-                className={`rounded-md px-2 py-1 text-xs transition-colors ${viewStyle === item.id ? 'bg-indigo-600 text-white' : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'}`}
+                className={`rounded-md px-2 py-1 text-xs transition-colors ${viewStyle === item.id ? 'bg-brand-primary text-white' : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'}`}
               >
                 {item.label}
               </button>
@@ -656,7 +656,7 @@ export function NotebookPage() {
                 aria-pressed={zoomMode === mode.id}
                 title={mode.title}
                 data-testid={`zoom-mode-${mode.id}`}
-                className={`rounded-lg border px-2 py-1 text-xs ${zoomMode === mode.id ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-neutral-200 dark:border-neutral-700'}`}
+                className={`rounded-lg border px-2 py-1 text-xs ${zoomMode === mode.id ? 'border-brand-primary bg-brand-primary text-white' : 'border-neutral-200 dark:border-neutral-700'}`}
               >
                 {mode.label}
               </button>
@@ -666,10 +666,10 @@ export function NotebookPage() {
           <Button variant="ghost" size="sm" onClick={deduplicate} disabled={saving} className="shrink-0 whitespace-nowrap">Убрать повторы</Button>
           <Link to={`/lectures/${lecture.id}/trainers`} className="shrink-0 whitespace-nowrap rounded-lg border border-neutral-200 px-2 py-1 text-xs dark:border-neutral-700">Тренажёры</Link>
           <a href={notebookPdfUrl(lecture.id)} download={`${lecture.title}.pdf`} aria-disabled={saving}
-            onClick={(event) => { if (saving) event.preventDefault() }} className={`shrink-0 whitespace-nowrap rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 ${saving ? 'opacity-50' : ''}`}>Скачать PDF</a>
+            onClick={(event) => { if (saving) event.preventDefault() }} className={`shrink-0 whitespace-nowrap rounded-xl border border-brand-border-light px-3 py-1.5 text-xs font-semibold text-brand-primary hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 ${saving ? 'opacity-50' : ''}`}>Скачать PDF</a>
           <Link
             to={`/lectures/${lecture.id}/scan`}
-            className="shrink-0 whitespace-nowrap rounded-xl bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500"
+            className="shrink-0 whitespace-nowrap rounded-xl bg-brand-primary px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-primary-hover"
           >
             Сканировать ещё
           </Link>
@@ -787,7 +787,7 @@ export function NotebookPage() {
                 type="button"
                 aria-pressed={trainerKind === kind.id}
                 onClick={() => setTrainerKind(kind.id)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${trainerKind === kind.id ? 'bg-indigo-600 text-white' : 'border border-neutral-200 dark:border-neutral-700'}`}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${trainerKind === kind.id ? 'bg-brand-primary text-white' : 'border border-neutral-200 dark:border-neutral-700'}`}
               >
                 {kind.label}
               </button>

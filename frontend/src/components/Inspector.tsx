@@ -99,7 +99,7 @@ export function Inspector({ tabs, activeTab, onTabChange, open, onOpenChange, wi
               onClick={() => onTabChange(tab.id)}
               className={`rounded-t-lg px-2.5 py-2 text-xs font-medium transition-colors ${
                 activeTab === tab.id
-                  ? 'border-b-2 border-indigo-600 text-indigo-600 dark:text-indigo-300'
+                  ? 'border-b-2 border-brand-primary text-brand-primary dark:text-indigo-300'
                   : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
               }`}
             >

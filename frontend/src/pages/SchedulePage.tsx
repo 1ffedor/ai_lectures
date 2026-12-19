@@ -126,7 +126,7 @@ export function SchedulePage({ initialEntries = [] }: Props) {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://…/schedule.ics"
-              className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-neutral-700 dark:bg-neutral-950"
+              className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-2.5 text-sm outline-none focus:border-brand-primary dark:border-neutral-700 dark:bg-neutral-950"
             />
             <Button type="submit" variant="primary" disabled={loading !== null || !url.trim()}>
               {loading === 'url' ? 'Загружаем…' : 'Загрузить'}
@@ -142,7 +142,7 @@ export function SchedulePage({ initialEntries = [] }: Props) {
             type="file"
             accept=".ics,.csv,.xlsx,.xlsm,text/calendar,text/csv"
             onChange={loadFromFile}
-            className="block w-full text-sm text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:px-3 file:py-2 file:text-sm file:text-white hover:file:bg-indigo-500 dark:text-neutral-300"
+            className="block w-full text-sm text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-primary file:px-3 file:py-2 file:text-sm file:text-white hover:file:bg-brand-primary dark:text-neutral-300"
           />
           <p className="mt-2 text-xs text-neutral-500">
             {loading === 'file' ? 'Разбираем файл…' : 'ICS, CSV (предмет; день; время; аудитория) или XLSX.'}
@@ -206,7 +206,7 @@ export function SchedulePage({ initialEntries = [] }: Props) {
                 <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
                   {items.map((entry, i) => (
                     <li key={`${entry.title}-${entry.starts_at}-${i}`} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5 text-sm">
-                      <span className="w-24 shrink-0 font-medium tabular-nums text-indigo-600 dark:text-indigo-300">
+                      <span className="w-24 shrink-0 font-medium tabular-nums text-brand-primary dark:text-indigo-300">
                         {timeLabel(entry.starts_at) || '—'}
                         {timeLabel(entry.ends_at) ? `–${timeLabel(entry.ends_at)}` : ''}
                       </span>
