@@ -348,7 +348,7 @@ function DemoSlide(_props: SlideCtx) {
 function FeaturesSlide() {
   const features = [
     { icon: ICON.image, title: 'Почерк сохраняется', text: 'OpenCV вырезает рукописные блоки в PNG с прозрачным фоном. Никакой генеративной перерисовки — исходные формы, линии и графики.', cls: '' },
-    { icon: ICON.layers, title: 'Умная синхронизация', text: 'Новый скан сравнивается с конспектом. DeepSeek возвращает JSON-план: добавить, заменить, дописать рядом или оставить как есть.', cls: 'alt' },
+    { icon: ICON.layers, title: 'Умная синхронизация', text: 'ChatGPT распознаёт текст и содержимое доски. Новый скан сравнивается с конспектом, чтобы определить изменения.', cls: 'alt' },
     { icon: ICON.pen, title: 'Редактор-тетрадь', text: 'React Konva: листы A4, белая/линейка/клетка, ручка, линии, стрелки, фигуры, ластик, масштаб и автосохранение.', cls: 'soft' },
   ]
   return (
@@ -393,7 +393,7 @@ function PipelineSlide() {
       <div className="pres-flow-art" aria-hidden="true">
         <div className="pres-flow-card"><Icon path={ICON.camera} /><span>Фото доски<small>ручной снимок или файл</small></span></div>
         <div className="pres-flow-arrow"><Icon path="M12 4v16m0 0-6-6m6 6 6-6" /></div>
-        <div className="pres-flow-card"><Icon path={ICON.spark} /><span>CV + DeepSeek<small>блоки, OCR-описания, JSON-план</small></span></div>
+        <div className="pres-flow-card"><Icon path={ICON.spark} /><span>OpenCV + ChatGPT<small>обработка фото и распознавание материала</small></span></div>
         <div className="pres-flow-arrow"><Icon path="M12 4v16m0 0-6-6m6 6 6-6" /></div>
         <div className="pres-flow-card accent"><Icon path={ICON.pen} /><span>Единый конспект<small>листы A4, почерк и схемы</small></span></div>
       </div>
@@ -435,8 +435,8 @@ function StackSlide() {
         <div className="pres-stack-group">
           <h3>AI</h3>
           <div className="pres-chips">
-            <span className="pres-chip blue">DeepSeek API</span>
-            <span className="pres-chip">облачный OCR</span>
+            <span className="pres-chip blue">ChatGPT (Vision)</span>
+            <span className="pres-chip">TokenWave API</span>
             <span className="pres-chip">токен-стриминг тренажёра</span>
           </div>
         </div>
@@ -460,7 +460,7 @@ function TrainerSlide() {
         <div className="pres-feat">
           <span className="pres-feat-decor"><Icon path={ICON.image} /></span>
           <h3>Фото доски</h3>
-          <p>Vision-модель определяет тему и границы материала — схемы и записи остаются как на доске.</p>
+          <p>ChatGPT определяет тему и границы материала — схемы и записи остаются как на доске.</p>
         </div>
         <div className="pres-feat">
           <span className="pres-feat-decor alt"><Icon path={ICON.quiz} /></span>
