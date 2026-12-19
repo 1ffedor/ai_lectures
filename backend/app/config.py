@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     tokenwave_simulation_effort: str = "low"
     # Streaming generation timeout for a full HTML app.
     tokenwave_simulation_timeout: float = 300.0
+    # Output budget for the generated app (a full HTML/CSS/JS file is long;
+    # DeepSeek defaults are too small and truncate the document mid-script).
+    simulation_max_tokens: int = 16000
 
     @property
     def cors_origins(self) -> list[str]:
@@ -59,6 +62,37 @@ class Settings(BaseSettings):
     @property
     def trainer_effective_key(self) -> str:
         return self.trainer_api_key or self.deepseek_api_key
+
+    @property
+    def simulation_provider(self) -> str:
+        """Which API generates the inline trainer app: `tokenwave` when a key is set, else `deepseek`."""
+        if self.tokenwave_api_key:
+            return "tokenwave"
+        return "deepseek" if self.trainer_effective_key else ""
+
+    @property
+    def simulation_base_url(self) -> str:
+        if self.simulation_provider == "tokenwave":
+            return self.tokenwave_base_url.rstrip("/")
+        return self.trainer_effective_base_url
+
+    @property
+    def simulation_api_key(self) -> str:
+        if self.simulation_provider == "tokenwave":
+            return self.tokenwave_api_key
+        return self.trainer_effective_key
+
+    @property
+    def simulation_model(self) -> str:
+        if self.simulation_provider == "tokenwave":
+            return self.tokenwave_model
+        return self.trainer_model or self.deepseek_model
+
+    @property
+    def simulation_timeout(self) -> float:
+        if self.simulation_provider == "tokenwave":
+            return self.tokenwave_simulation_timeout
+        return self.trainer_generate_timeout
 
     @property
     def trainer_effective_base_url(self) -> str:

@@ -15,7 +15,7 @@ from app.models import Trainer, TrainerAttempt
 from app.services.trainer import DeepSeekTrainer
 from app.services.trainer_prompt import build_document
 from app.services.scan import decode_image
-from app.services.simulation import generate_simulation, stream_simulation
+from app.services.simulation import generate_simulation, photo_has_material, stream_simulation
 
 router = APIRouter()
 
@@ -86,8 +86,17 @@ def _run_simulation(trainer_id: str, jpeg: bytes, session_factory=None) -> None:
             _save_progress(draft=html)
 
         _save_progress()
+        settings = get_settings()
+        usable, reason = photo_has_material(settings, jpeg)
+        if not usable:
+            events.append({'t': round(time.monotonic() - started, 1), 'stage': 'Фото не подходит', 'chars': 0})
+            trainer.status = 'error'
+            trainer.config = {'error': f'На фото нет читаемого учебного материала: {reason}. Попробуйте переснять доску.',
+                              'events': events, 'progress': {'chars': 0, 'stage': 'Фото не подходит'}}
+            db.commit()
+            return
         try:
-            result = stream_simulation(get_settings(), jpeg, on_progress=on_progress)
+            result = stream_simulation(settings, jpeg, on_progress=on_progress)
         except Exception as exc:  # noqa: BLE001 — record any failure for the client
             trainer.status = 'error'
             trainer.config = {'error': str(exc), 'events': events, 'progress': {'chars': last_chars, 'stage': last_stage},
