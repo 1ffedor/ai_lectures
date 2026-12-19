@@ -1,4 +1,4 @@
-import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useSearchParams } from 'react-router-dom'
 import { LibraryPage } from './pages/LibraryPage'
 import { ScanPage } from './pages/ScanPage'
 import { NotebookPage } from './pages/NotebookPage'
@@ -68,23 +68,36 @@ function SiteHeader() {
   )
 }
 
+/** When `?embed=1` is set, the app is rendered inside an iframe of the
+ * presentation deck: the site header is hidden so the embedded screen fits
+ * the deck's frame without a second scrollbar. */
+function Shell() {
+  const [params] = useSearchParams()
+  const embed = params.get('embed') === '1'
+  return (
+    <>
+      {!embed && <SiteHeader />}
+      <Routes>
+        <Route path="/" element={<LibraryPage />} />
+        <Route path="/schedule" element={<SchedulePage />} />
+        <Route path="/lectures/:lectureId/scan" element={<ScanPage />} />
+        <Route path="/lectures/:lectureId/notebook" element={<NotebookPage />} />
+        <Route path="/trainer" element={<TrainerPage />} />
+        <Route path="/trainer/:lectureId" element={<TrainerPage />} />
+        <Route path="/trainers" element={<SavedTrainersPage />} />
+        <Route path="/lectures/:lectureId/trainers" element={<SavedTrainersPage />} />
+        <Route path="/lectures/:lectureId" element={<NotebookPage />} />
+        <Route path="/presentation" element={<PresentationPage />} />
+      </Routes>
+    </>
+  )
+}
+
 export default function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
-        <SiteHeader />
-        <Routes>
-          <Route path="/" element={<LibraryPage />} />
-          <Route path="/schedule" element={<SchedulePage />} />
-          <Route path="/lectures/:lectureId/scan" element={<ScanPage />} />
-          <Route path="/lectures/:lectureId/notebook" element={<NotebookPage />} />
-          <Route path="/trainer" element={<TrainerPage />} />
-          <Route path="/trainer/:lectureId" element={<TrainerPage />} />
-          <Route path="/trainers" element={<SavedTrainersPage />} />
-          <Route path="/lectures/:lectureId/trainers" element={<SavedTrainersPage />} />
-          <Route path="/lectures/:lectureId" element={<NotebookPage />} />
-          <Route path="/presentation" element={<PresentationPage />} />
-        </Routes>
+        <Shell />
       </BrowserRouter>
     </ToastProvider>
   )

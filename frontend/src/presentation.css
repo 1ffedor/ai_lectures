@@ -470,9 +470,9 @@
 .pres-phone-card.blue i { background: #fff; opacity: .55; }
 
 /* ---------- Slide: demo (live app) ---------- */
-.pres-demo-layout { position: absolute; inset: 106px 77px 70px; display: flex; flex-direction: column; }
-.pres-demo-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; gap: 20px; }
-.pres-demo-top h2 { font-size: 58px; }
+.pres-demo-layout { position: absolute; inset: 96px 77px 62px; display: flex; flex-direction: column; }
+.pres-demo-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 20px; }
+.pres-demo-top h2 { font-size: 54px; }
 .pres-demo-tools { display: inline-flex; align-items: center; gap: 10px; }
 .pres-tool-link { font-size: 17px; font-weight: 700; padding: 9px 13px; border: 1px solid #555b70; border-radius: 9px; color: #fcfcfc; }
 .pres-tool-link[aria-pressed="true"] { background: var(--pres-blue); border-color: var(--pres-blue); }
@@ -553,7 +553,17 @@
 .pres-window-open svg { width: 15px; height: 15px; }
 .pres-window-open:hover { background: rgba(127, 127, 127, .18); }
 .pres-frame-wrap { position: relative; flex: 1; min-height: 0; background: #f6f6f6; }
-.pres-frame-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+.pres-frame-zoom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 128.2%;
+  height: 128.2%;
+  transform: scale(.78);
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+.pres-frame-wrap iframe { width: 100%; height: 100%; display: block; border: 0; background: #fff; }
 .pres-frame-poster {
   position: absolute;
   inset: 0;
@@ -598,10 +608,10 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 10px;
+  margin-top: 8px;
   font-size: 15px;
   color: #9aa1b8;
-  min-height: 24px;
+  min-height: 22px;
 }
 .pres-demo-hint kbd {
   border: 1px solid #4a5068;
