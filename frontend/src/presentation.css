@@ -192,6 +192,22 @@
 .pres-cover-copy h1 { font-size: 108px; line-height: 1; margin: 28px 0 46px; }
 .pres-cover-copy h1 em { font-style: normal; color: var(--pres-blue-soft); }
 .pres-cover-copy .pres-tagline { font-size: 27px; line-height: 1.35; color: #c9cde0; max-width: 640px; }
+.pres-cover-qr {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 34px;
+}
+.pres-cover-qr img {
+  width: 148px;
+  height: 148px;
+  border-radius: 14px;
+  background: #fff;
+  padding: 6px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .35);
+}
+.pres-cover-qr span { font-size: 20px; line-height: 1.3; color: #c9cde0; }
+.pres-cover-qr b { color: #fff; }
 .pres-cover-art { position: absolute; inset: 0 0 74px 50%; overflow: hidden; }
 .pres-cover-wash {
   position: absolute;
@@ -280,90 +296,6 @@
   transform: rotate(6deg);
 }
 
-/* ---------- Slide: team ---------- */
-.pres-people { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; }
-.pres-team-slot {
-  height: 100%;
-  border-radius: 18px;
-  border: 2px dashed #c5cbe0;
-  background: #f2f4fa;
-  display: grid;
-  place-items: center;
-  text-align: center;
-  padding: 20px;
-  color: #7a7f95;
-  font-size: 19px;
-  line-height: 1.35;
-}
-.pres-team-slot strong { display: block; font-size: 24px; color: #4a5065; margin-bottom: 8px; }
-.pres-team-member { display: grid; gap: 10px; }
-.pres-team-member input {
-  width: 100%;
-  border: 1px solid #cfd6e8;
-  border-radius: 12px;
-  background: #fff;
-  padding: 10px 12px;
-  font: inherit;
-  font-size: 18px;
-  color: var(--pres-ink);
-  outline: none;
-}
-.pres-team-member input:focus { border-color: var(--pres-blue); box-shadow: 0 0 0 3px rgba(42, 99, 246, .18); }
-.pres-team-member input[data-field="role"] { font-size: 15px; color: #5a5a68; }
-.pres-person { position: relative; }
-.pres-portrait {
-  height: 300px;
-  border-radius: 18px;
-  overflow: hidden;
-  background: #2e3448;
-  display: grid;
-  place-items: center;
-  position: relative;
-  isolation: isolate;
-}
-.pres-portrait::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(160deg, rgba(42, 99, 246, .35), transparent 60%);
-}
-.pres-portrait .pres-initials {
-  font-family: 'Russo One', sans-serif;
-  font-size: 86px;
-  color: #e9edf6;
-  opacity: .92;
-  z-index: 1;
-}
-.pres-portrait img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: 2;
-}
-.pres-person figcaption {
-  border-top: 4px solid var(--pres-ink);
-  padding-top: 15px;
-  margin-top: 12px;
-}
-.pres-person h3 { font-size: 36px; }
-.pres-person figcaption span { font-size: 21px; display: block; margin-top: 8px; color: #5a5a68; }
-.pres-person .pres-role-chip {
-  display: inline-block;
-  margin-top: 10px;
-  border-radius: 999px;
-  background: rgba(42, 99, 246, .1);
-  color: #1d52da;
-  font-size: 16px;
-  font-weight: 700;
-  padding: 5px 12px;
-}
-.pres-team-note {
-  margin-top: 26px;
-  font-size: 21px;
-  color: #5a5a68;
-}
 
 /* ---------- Slide: problem ---------- */
 .pres-split { position: absolute; left: 77px; top: 168px; width: 860px; }

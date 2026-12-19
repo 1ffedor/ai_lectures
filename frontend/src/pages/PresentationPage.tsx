@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import QRCode from 'qrcode'
 import '../presentation.css'
 import { usePageTitle } from '../lib/useTheme'
 
@@ -35,30 +36,9 @@ const DEMO_ROUTES: DemoRoute[] = [
   { id: 'trainers', label: 'Мои тренажёры', path: '/trainers', hint: 'Сохранённые интерактивные тренажёры, собранные из лекций.' },
 ]
 
-// Заполните реальными участниками команды — поля редактируются прямо на слайде.
-const TEAM_SLOTS = 4
-type TeamMember = { name: string; role: string }
-const TEAM_KEY = 'boardsync-presentation-team'
-const EMPTY_TEAM: TeamMember[] = Array.from({ length: TEAM_SLOTS }, () => ({ name: '', role: '' }))
-
-function readTeam(): TeamMember[] {
-  try {
-    const raw = localStorage.getItem(TEAM_KEY)
-    if (!raw) return EMPTY_TEAM
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return EMPTY_TEAM
-    return EMPTY_TEAM.map((fallback, i) => {
-      const item = parsed[i] as Partial<TeamMember> | undefined
-      return { name: typeof item?.name === 'string' ? item.name : fallback.name, role: typeof item?.role === 'string' ? item.role : fallback.role }
-    })
-  } catch {
-    return EMPTY_TEAM
-  }
-}
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  return (parts.slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '—')
+// QR code on the cover slide: always points to this site's root in the browser.
+function qrDataUrl(text: string): Promise<string> {
+  return QRCode.toDataURL(text, { errorCorrectionLevel: 'M', margin: 2, width: 220, color: { dark: '#1a1a1f', light: '#ffffff' } })
 }
 
 function FitStage({ children, stageRef, tone }: { children: ReactNode; stageRef: React.RefObject<HTMLDivElement | null>; tone: 'dark' | 'light' }) {
@@ -114,6 +94,13 @@ const ICON = {
 }
 
 function CoverSlide() {
+  const [qr, setQr] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    const target = typeof window !== 'undefined' ? window.location.origin + '/' : 'https://github.com/1ffedor/ai_lectures'
+    void qrDataUrl(target).then((url) => { if (!cancelled) setQr(url) }).catch(() => { /* ignore */ })
+    return () => { cancelled = true }
+  }, [])
   return (
     <>
       <div className="pres-cover-art" aria-hidden="true">
@@ -136,62 +123,14 @@ function CoverSlide() {
         <p className="pres-eyebrow"><span className="pres-signal" />Кафедра ИУ-3 · МГТУ им. Н.Э. Баумана</p>
         <h1>BoardSync <em>AI</em></h1>
         <p className="pres-tagline">Преподаватель пишет. Ты слушаешь.<br />Фото доски — единый конспект с сохранённым почерком и умной синхронизацией.</p>
+        {qr && (
+          <div className="pres-cover-qr">
+            <img src={qr} alt="QR-код: открыть BoardSync AI" width={148} height={148} />
+            <span>Откройте сайт<br /><b>на телефоне</b></span>
+          </div>
+        )}
       </div>
     </>
-  )
-}
-
-function TeamSlide() {
-  const [team, setTeam] = useState<TeamMember[]>(readTeam)
-  const update = (i: number, field: keyof TeamMember, value: string) => {
-    setTeam((prev) => {
-      const next = prev.map((m, idx) => (idx === i ? { ...m, [field]: value } : m))
-      try { localStorage.setItem(TEAM_KEY, JSON.stringify(next)) } catch { /* ignore */ }
-      return next
-    })
-  }
-  return (
-    <div className="pres-layout">
-      <h2>Команда проекта</h2>
-      <div className="pres-people">
-        {team.map((member, i) => {
-          const filled = member.name.trim() !== ''
-          return (
-            <figure className="pres-person" key={i}>
-              <div className="pres-portrait">
-                {filled ? (
-                  <span className="pres-initials">{initialsOf(member.name)}</span>
-                ) : (
-                  <div className="pres-team-slot">
-                    <span><strong>Участник {i + 1}</strong>Впишите имя и роль — слайд запомнит их в этом браузере</span>
-                  </div>
-                )}
-              </div>
-              <figcaption>
-                <div className="pres-team-member">
-                  <input
-                    type="text"
-                    value={member.name}
-                    onChange={(e) => update(i, 'name', e.target.value)}
-                    placeholder="Имя и фамилия"
-                    aria-label={`Имя участника ${i + 1}`}
-                  />
-                  <input
-                    type="text"
-                    data-field="role"
-                    value={member.role}
-                    onChange={(e) => update(i, 'role', e.target.value)}
-                    placeholder="Роль в проекте"
-                    aria-label={`Роль участника ${i + 1}`}
-                  />
-                </div>
-              </figcaption>
-            </figure>
-          )
-        })}
-      </div>
-      <p className="pres-team-note">BoardSync AI — учебный проект по направлению «Информационные системы и телекоммуникации».</p>
-    </div>
   )
 }
 
@@ -532,7 +471,6 @@ function FinalSlide() {
 
 const SLIDES: SlideDef[] = [
   { id: 'cover', name: 'Обложка', tone: 'dark', render: () => <CoverSlide /> },
-  { id: 'team', name: 'Команда', tone: 'light', render: () => <TeamSlide /> },
   { id: 'problem', name: 'Проблема', tone: 'dark', render: () => <ProblemSlide /> },
   { id: 'audience', name: 'Для кого', tone: 'dark', render: () => <AudienceSlide /> },
   { id: 'demo', name: 'Демонстрация', tone: 'dark', render: (ctx) => <DemoSlide {...ctx} /> },

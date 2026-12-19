@@ -38,14 +38,15 @@ describe('PresentationPage', () => {
     expect(document.querySelector('.pres-counter')?.textContent).toMatch(/^01 \//)
   })
 
-  it('navigates by keyboard (ArrowRight / ArrowLeft) and ignores arrows inside inputs', () => {
+  it('renders a QR code on the cover slide that points to the site root', async () => {
+    renderDeck()
+    const qr = await screen.findByAltText('QR-код: открыть BoardSync AI')
+    expect(qr).toBeInTheDocument()
+  })
+
+  it('navigates by keyboard (ArrowRight / ArrowLeft)', () => {
     renderDeck()
     fireEvent.keyDown(window, { key: 'ArrowRight' })
-    expect(document.querySelector('.pres-counter')?.textContent).toMatch(/^02 \//)
-
-    // An input inside the team slide must keep its own arrow behaviour.
-    const nameInput = screen.getByLabelText('Имя участника 1')
-    fireEvent.keyDown(nameInput, { key: 'ArrowRight' })
     expect(document.querySelector('.pres-counter')?.textContent).toMatch(/^02 \//)
 
     fireEvent.keyDown(window, { key: 'ArrowLeft' })
@@ -64,15 +65,11 @@ describe('PresentationPage', () => {
     expect(document.querySelector('.pres-counter')?.textContent).toMatch(/^03 \//)
   })
 
-  it('edits team members on the team slide and remembers them in localStorage', () => {
+  it('has no team slide with participant inputs', () => {
     renderDeck()
-    fireEvent.click(screen.getByRole('button', { name: 'Следующий слайд' }))
-    const nameInput = screen.getByLabelText('Имя участника 1')
-    fireEvent.change(nameInput, { target: { value: 'Иван Петров' } })
-    fireEvent.change(screen.getByLabelText('Роль участника 1'), { target: { value: 'Бэкенд' } })
-    expect(JSON.parse(localStorage.getItem('boardsync-presentation-team') ?? '[]')[0]).toEqual({ name: 'Иван Петров', role: 'Бэкенд' })
-    // Initials appear on the portrait after a name is typed.
-    expect(screen.getByText('ИП')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.queryByLabelText('Имя участника 1')).not.toBeInTheDocument()
+    expect(screen.queryByText('Команда проекта')).not.toBeInTheDocument()
   })
 
   it('starts the live app screen in a same-origin iframe on the demo slide', () => {
