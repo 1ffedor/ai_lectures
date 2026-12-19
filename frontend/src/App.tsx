@@ -5,6 +5,7 @@ import { NotebookPage } from './pages/NotebookPage'
 import { SchedulePage } from './pages/SchedulePage'
 import { TrainerPage } from './pages/TrainerPage'
 import { SavedTrainersPage } from './pages/SavedTrainersPage'
+import { PresentationPage } from './pages/PresentationPage'
 import { ToastProvider } from './components/ui/Toast'
 import { useTheme } from './lib/useTheme'
 
@@ -40,6 +41,7 @@ function SiteHeader() {
           <NavLink to="/schedule" className={navClass}>Расписание</NavLink>
           <NavLink to="/trainer" className={navClass}>Тренажёр</NavLink>
           <NavLink to="/trainers" className={navClass}>Мои тренажёры</NavLink>
+          <NavLink to="/presentation" className={navClass}>Презентация</NavLink>
         </nav>
         <div className="flex items-center gap-2">
           <a
@@ -81,6 +83,7 @@ export default function App() {
           <Route path="/trainers" element={<SavedTrainersPage />} />
           <Route path="/lectures/:lectureId/trainers" element={<SavedTrainersPage />} />
           <Route path="/lectures/:lectureId" element={<NotebookPage />} />
+          <Route path="/presentation" element={<PresentationPage />} />
         </Routes>
       </BrowserRouter>
     </ToastProvider>
