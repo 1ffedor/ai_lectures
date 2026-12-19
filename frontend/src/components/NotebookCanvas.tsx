@@ -4,7 +4,7 @@ import type Konva from 'konva'
 import useImage from 'use-image'
 import type { Block } from '../lib/types'
 import { blockFileUrl } from '../lib/api'
-import { PaperBackground, PAGE_W, PAGE_H } from './PaperBackground'
+import { PAGE_W, PAGE_H } from './PaperBackground'
 
 export type ViewStyle = 'handwriting' | 'text' | 'mixed'
 export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region'
@@ -13,9 +13,6 @@ export type ChatRegion = { page: number; image: string; bounds?: { x: number; y:
 export type SelectedRegion = { page: number; x: number; y: number; w: number; h: number; image: string }
 export type ZoomMode = 'fit' | 'width' | '100'
 type RegionDraft = { page: number; start: [number, number]; end: [number, number] }
-/** Extra workspace around the A4 sheet, in page px (x can be negative to the left of the sheet). */
-export type BoardGrow = { left: number; right: number; bottom: number }
-
 type Props = {
   blocks: Block[]
   paperStyle: string
@@ -41,18 +38,8 @@ type Props = {
   onTrainerRegion?: (region: SelectedRegion) => void
   /** Expanded trainer block: renders its generated app in a panel over the board. */
   inlineTrainer?: ReactNode
-  /** Page (index) whose sheet hosts `inlineTrainer`. */
-  inlineTrainerPage?: number
   zoomMode?: ZoomMode | null
   onWheelZoom?: (direction: 1 | -1) => void
-  /** Called when drawing reaches the sheet edge and the sheet must grow. */
-  onGrow?: (page: number, bounds: BoardGrow) => void
-  /** Initial workspace extension per sheet (restored so a grown board looks the same after reload). */
-  initialGrow?: BoardGrow
-  /** Page of `initialGrow` (the extension is stored per sheet). */
-  initialGrowPage?: number
-  /** Called after the board stops growing (debounced), so the extension can be saved on the server. */
-  onGrowCommit?: (bounds: BoardGrow, page: number) => void
 }
 
 export function regionBounds(region: RegionDraft) {
@@ -326,6 +313,44 @@ function TrainerBlockNode({
   )
 }
 
+type View = { x: number; y: number; w: number; h: number }
+
+/** Infinite notebook paper: white field with lined/grid lines over the visible world rect. */
+function InfinitePaper({ paperStyle, view }: { paperStyle: string; view: View }) {
+  const lineColor = '#c9d6e8'
+  const lineStep = 32
+  const gridStep = 24
+  const lines: ReactNode[] = []
+  if (paperStyle === 'lined') {
+    const first = Math.floor(view.y / lineStep)
+    const last = Math.ceil((view.y + view.h) / lineStep)
+    for (let i = first; i <= last; i++) {
+      const y = i * lineStep
+      if (y <= 0) continue
+      lines.push(<Line key={`l-${i}`} points={[view.x, y, view.x + view.w, y]} stroke={lineColor} strokeWidth={1} listening={false} />)
+    }
+  }
+  if (paperStyle === 'grid') {
+    const firstX = Math.floor(view.x / gridStep)
+    const lastX = Math.ceil((view.x + view.w) / gridStep)
+    for (let i = firstX; i <= lastX; i++) {
+      const x = i * gridStep
+      lines.push(<Line key={`vx-${i}`} points={[x, view.y, x, view.y + view.h]} stroke={lineColor} strokeWidth={0.6} listening={false} />)
+    }
+    const firstY = Math.floor(view.y / gridStep)
+    const lastY = Math.ceil((view.y + view.h) / gridStep)
+    for (let i = firstY; i <= lastY; i++) {
+      const y = i * gridStep
+      lines.push(<Line key={`hy-${i}`} points={[view.x, y, view.x + view.w, y]} stroke={lineColor} strokeWidth={0.6} listening={false} />)
+    }
+  }
+  return (
+    <>
+      <Rect x={view.x} y={view.y} width={view.w} height={view.h} fill="#ffffff" listening={false} />
+      {lines}
+    </>
+  )
+}
 export function NotebookCanvas({
   blocks,
   paperStyle,
@@ -348,18 +373,11 @@ export function NotebookCanvas({
   onRegionError,
   onTrainerRegion,
   inlineTrainer,
-  inlineTrainerPage = 0,
   zoomMode = null,
   onWheelZoom,
-  onGrow,
-  initialGrow,
-  initialGrowPage = 0,
-  onGrowCommit,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const sheetRefs = useRef<(HTMLDivElement | null)[]>([])
-  const scrolledPage = useRef<number | null>(null)
-  const [availableWidth, setAvailableWidth] = useState(window.innerWidth)
+  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   const draftRef = useRef<Drawing | null>(null)
   const [draft, setDraft] = useState<Drawing | null>(null)
   const regionRef = useRef<RegionDraft | null>(null)
@@ -367,64 +385,29 @@ export function NotebookCanvas({
   const [region, setRegion] = useState<RegionDraft | null>(null)
   const [marquee, setMarquee] = useState<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
   const marqueeRef = useRef<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
-  // Growing workspace: extra margins so the sheet can extend left/right/down while drawing.
-  // `grow` widens *all* sheets (content stays aligned with its page coordinates), while the
-  // visible white sheet is clipped per page by `extent` so a grown sheet of page 1 does not
-  // leave huge empty margins around page 2.
-  const initial = initialGrow ?? { left: 0, right: 0, bottom: 0 }
-  const [grow, setGrow] = useState<BoardGrow>(initial)
-  const growRef = useRef(grow)
-  const [extent, setExtent] = useState<Record<number, BoardGrow>>(() => (
-    initial.left || initial.right || initial.bottom ? { [initialGrowPage]: initial } : {}
-  ))
-  const autoScroll = useRef<{ raf: number | null; dy: number; dx: number }>({ raf: null, dy: 0, dx: 0 })
-  const pendingLeftShift = useRef(0)
-  const growCommit = useRef<number | null>(null)
-  const onGrowCommitRef = useRef(onGrowCommit)
-  onGrowCommitRef.current = onGrowCommit
+  const [pan, setPanState] = useState({ x: 0, y: 0 })
+  // Latest pan kept in a ref so pointer/wheel handlers (and the auto-pan loop) read it
+  // without stale closures; state still drives the render.
+  const panRef = useRef(pan)
+  const setPan = (next: { x: number; y: number }) => { panRef.current = next; setPanState(next) }
+  const [panning, setPanning] = useState(false)
+  const autoPan = useRef<{ raf: number | null; dx: number; dy: number }>({ raf: null, dx: 0, dy: 0 })
 
-  // A different lecture/initial value resets the board extension.
-  useEffect(() => {
-    const next = initialGrow ?? { left: 0, right: 0, bottom: 0 }
-    growRef.current = next
-    setGrow(next)
-    setExtent(next.left || next.right || next.bottom ? { [initialGrowPage]: next } : {})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialGrow?.left, initialGrow?.right, initialGrow?.bottom, initialGrowPage])
-
-  const sheetW = PAGE_W + grow.left + grow.right
-  const sheetH = PAGE_H + grow.bottom
-  // Anchor the A4 paper at the same place on screen regardless of growth, so the
-  // "fit width" scale depends on the A4 width only and the sheet does not jump the
-  // moment the workspace grows by 80px.
-  const originX = grow.left
-  const originY = 0
-
-  // Zoom is expressed relative to the "fit width" base: at zoom=1 the sheet fits the
-  // viewport width; "100%" means one sheet pixel per CSS pixel; "fit" also fits height.
+  // Zoom is expressed relative to the "fit width" base: at zoom=1 the page fits the
+  // viewport width; "100%" means one page pixel per CSS pixel; "fit" also fits the page height.
   // Kept as pure functions of the (integer) zoom state so scale never accumulates float error.
   const scaleBase = zoomMode === 'fit'
-    ? Math.max(0.25, Math.min((availableWidth - 32) / PAGE_W, (window.innerHeight - 140) / PAGE_H))
-    : zoomMode === '100' ? 1 : Math.max(0.25, Math.min(1, (availableWidth - 32) / PAGE_W))
-  // At zoom=1 the sheet fits the viewport width; "100%" is one sheet pixel per CSS pixel.
+    ? Math.max(0.25, Math.min((size.w - 32) / PAGE_W, (window.innerHeight - 140) / PAGE_H))
+    : zoomMode === '100' ? 1 : Math.max(0.25, Math.min(1, (size.w - 32) / PAGE_W))
   const scale = zoomMode === 'fit' || zoomMode === '100' ? scaleBase : scaleBase * zoom
   const selectedSet = new Set(selectedIds ?? (selectedId ? [selectedId] : []))
 
-  // Ctrl/⌘ + wheel (and trackpad pinch) zooms the sheet.
+  // Measure the visible workspace: the drawing field fills the whole gray zone.
   useEffect(() => {
-    const node = containerRef.current
-    if (!node) return
-    function onWheel(event: WheelEvent) {
-      if (!event.ctrlKey && !event.metaKey) return
-      event.preventDefault()
-      onWheelZoom?.(event.deltaY < 0 ? 1 : -1)
+    const measure = () => {
+      const el = containerRef.current
+      setSize({ w: el?.clientWidth || window.innerWidth, h: el?.clientHeight || window.innerHeight })
     }
-    node.addEventListener('wheel', onWheel, { passive: false })
-    return () => node.removeEventListener('wheel', onWheel)
-  }, [onWheelZoom])
-
-  useEffect(() => {
-    const measure = () => setAvailableWidth(containerRef.current?.clientWidth || window.innerWidth)
     measure()
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
     if (containerRef.current) observer?.observe(containerRef.current)
@@ -432,123 +415,148 @@ export function NotebookCanvas({
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [])
 
+  // Center the first page in the visible area on mount.
+  const centeredOnce = useRef(false)
   useEffect(() => {
-    if (scrolledPage.current === page) {
-      scrolledPage.current = null
-      return
-    }
-    const container = containerRef.current
-    const sheet = sheetRefs.current[page]
-    if (container && sheet) container.scrollTop = Math.max(0, sheet.offsetTop - 16)
+    if (centeredOnce.current || size.w === 0) return
+    centeredOnce.current = true
+    setPan({ x: Math.round((size.w - PAGE_W * scale) / 2), y: 16 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size.w])
+
+  // Keep the world point under the viewport center when zoom changes (wheel/buttons).
+  const lastScale = useRef(scale)
+  useEffect(() => {
+    const prev = lastScale.current
+    if (prev === scale) return
+    lastScale.current = scale
+    const p = panRef.current
+    const cx = (size.w / 2 - p.x) / prev
+    const cy = (size.h / 2 - p.y) / prev
+    setPan({ x: Math.round(size.w / 2 - cx * scale), y: Math.round(size.h / 2 - cy * scale) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scale])
+
+  // Page switching from the footer / PageUp/PageDown pans to that page's top.
+  const lastPage = useRef(page)
+  useEffect(() => {
+    if (lastPage.current === page) return
+    lastPage.current = page
+    setPan({ x: panRef.current.x, y: Math.round(16 - page * PAGE_H * scale) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page])
 
-  function trackPage() {
-    const container = containerRef.current
-    if (!container) return
-    const midpoint = container.scrollTop + container.clientHeight / 3
-    let current = 0
-    for (let i = 0; i < pageCount; i++) {
-      const sheet = sheetRefs.current[i]
-      if (sheet && sheet.offsetTop <= midpoint) current = i
+  function reportVisiblePage(p: { x: number; y: number }) {
+    if (!onPageChange || pageCount <= 1) return
+    const centerY = (size.h / 2 - p.y) / scale
+    const next = Math.max(0, Math.min(pageCount - 1, Math.floor(centerY / PAGE_H)))
+    if (next !== page) onPageChange(next)
+  }
+
+  // Pan with the wheel/trackpad (no Ctrl). Ctrl/⌘ + wheel (and pinch) zooms the board.
+  useEffect(() => {
+    const node = containerRef.current
+    if (!node) return
+    function onWheel(event: WheelEvent) {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault()
+        onWheelZoom?.(event.deltaY < 0 ? 1 : -1)
+        return
+      }
+      event.preventDefault()
+      const dx = event.shiftKey ? event.deltaY : event.deltaX
+      const dy = event.shiftKey ? 0 : event.deltaY
+      const next = { x: panRef.current.x - dx, y: panRef.current.y - dy }
+      setPan(next)
+      reportVisiblePage(next)
     }
-    if (current !== page) {
-      scrolledPage.current = current
-      onPageChange?.(current)
+    node.addEventListener('wheel', onWheel, { passive: false })
+    return () => node.removeEventListener('wheel', onWheel)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onWheelZoom, onPageChange, pageCount, page, size.h, scale])
+
+  // Space+drag / middle-button drag pans the field.
+  const panDrag = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null)
+  const spaceHeld = useRef(false)
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const target = e.target instanceof Element ? e.target : null
+      if (e.code === 'Space' && !target?.closest('input, textarea, select, [contenteditable="true"]')) spaceHeld.current = true
+    }
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space') spaceHeld.current = false }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
+  }, [])
+
+  function startPan(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button === 1 || (event.button === 0 && spaceHeld.current)) {
+      event.preventDefault()
+      panDrag.current = { startX: event.clientX, startY: event.clientY, panX: pan.x, panY: pan.y }
+      setPanning(true)
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    }
+  }
+  function movePan(event: React.PointerEvent<HTMLDivElement>) {
+    const d = panDrag.current
+    if (!d) return
+    setPan({ x: d.panX + (event.clientX - d.startX), y: d.panY + (event.clientY - d.startY) })
+  }
+  function endPan(event: React.PointerEvent<HTMLDivElement>) {
+    if (panDrag.current) {
+      panDrag.current = null
+      setPanning(false)
+      try { event.currentTarget.releasePointerCapture?.(event.pointerId) } catch { /* ignore */ }
     }
   }
 
-  // The extension applies to the sheet being drawn on; remember its page for the commit.
-  const growPage = useRef(page)
-  useEffect(() => { growPage.current = page }, [page])
-
-  // A grow commit is debounced while the user keeps pushing the edge; flush it when
-  // the drawing stops so the extension is not lost on quick strokes.
-  function flushGrowCommit() {
-    if (!growCommit.current) return
-    window.clearTimeout(growCommit.current)
-    growCommit.current = null
-    onGrowCommitRef.current?.(growRef.current, growPage.current)
+  function stopAutoPan() {
+    if (autoPan.current.raf !== null) cancelAnimationFrame(autoPan.current.raf)
+    autoPan.current = { raf: null, dx: 0, dy: 0 }
   }
 
-  function point(event: Konva.KonvaEventObject<PointerEvent>): [number, number] | null {
-    const position = event.target.getStage()?.getPointerPosition()
-    if (!position) return null
-    const g = growRef.current
-    return [
-      Math.max(-g.left, Math.min(PAGE_W + g.right, position.x / scale - originX)),
-      Math.max(0, Math.min(PAGE_H + g.bottom, position.y / scale)),
-    ]
-  }
-
-  // While drawing, auto-pan when the pointer nears a viewport edge and grow the sheet
-  // beyond its A4 bounds so a stroke can continue left, right or down.
-  function stopAutoScroll() {
-    if (autoScroll.current.raf !== null) cancelAnimationFrame(autoScroll.current.raf)
-    autoScroll.current = { raf: null, dy: 0, dx: 0 }
-  }
-
-  function startAutoScroll() {
-    if (autoScroll.current.raf !== null) return
+  function startAutoPan() {
+    if (autoPan.current.raf !== null) return
     function tick() {
-      const state = autoScroll.current
-      const container = containerRef.current
-      if (!container || (state.dy === 0 && state.dx === 0)) {
+      const state = autoPan.current
+      if (state.dx === 0 && state.dy === 0) {
         state.raf = null
         return
       }
-      const before = { top: container.scrollTop, left: container.scrollLeft }
-      container.scrollTop += state.dy
-      container.scrollLeft += state.dx
-      // Growing when the pointer keeps pushing at the very edge (no scroll left to do).
-      const atBottom = state.dy > 0 && container.scrollTop === before.top
-      const atRight = state.dx > 0 && container.scrollLeft === before.left
-      const atLeft = state.dx < 0 && container.scrollLeft === before.left
-      if (atBottom || atRight || atLeft) {
-        const g = growRef.current
-        const next = {
-          left: atLeft ? g.left + 80 : g.left,
-          right: atRight ? g.right + 80 : g.right,
-          bottom: atBottom ? g.bottom + 80 : g.bottom,
-        }
-        if (next !== g) {
-          growRef.current = next
-          // Growing to the left shifts the sheet right in page space; keep the viewport
-          // anchored so the stroke does not jump under the pointer.
-          if (next.left !== g.left) pendingLeftShift.current = (next.left - g.left) * scale
-          setGrow(next)
-          const target = growPage.current
-          setExtent((prev) => ({ ...prev, [target]: next }))
-          onGrow?.(target, next)
-          // Save the extension once the user stops pushing at the edge.
-          if (growCommit.current) window.clearTimeout(growCommit.current)
-          growCommit.current = window.setTimeout(() => {
-            onGrowCommitRef.current?.(growRef.current, growPage.current)
-            growCommit.current = null
-          }, 700)
-        }
-      }
+      setPan({ x: panRef.current.x + state.dx, y: panRef.current.y + state.dy })
       state.raf = requestAnimationFrame(tick)
     }
-    autoScroll.current.raf = requestAnimationFrame(tick)
+    autoPan.current.raf = requestAnimationFrame(tick)
   }
 
-  function updateEdgeAutoScroll(evt: PointerEvent) {
+  function updateEdgeAutoPan(evt: PointerEvent) {
     const container = containerRef.current
     if (!container) return
     const rect = container.getBoundingClientRect()
     const edge = 48
-    const x = evt.clientX
-    const y = evt.clientY
     let dx = 0
     let dy = 0
-    if (x > rect.right - edge) dx = 14
-    else if (x < rect.left + edge) dx = -14
-    if (y > rect.bottom - edge) dy = 14
-    else if (y < rect.top + edge) dy = -14
-    autoScroll.current.dx = dx
-    autoScroll.current.dy = dy
-    if (dx || dy) startAutoScroll()
-    else stopAutoScroll()
+    if (evt.clientX > rect.right - edge) dx = -14
+    else if (evt.clientX < rect.left + edge) dx = 14
+    if (evt.clientY > rect.bottom - edge) dy = -14
+    else if (evt.clientY < rect.top + edge) dy = 14
+    autoPan.current.dx = dx
+    autoPan.current.dy = dy
+    if (dx || dy) startAutoPan()
+    else stopAutoPan()
+  }
+
+  // Pointer position in world coordinates (the camera pan + scale applied).
+  function point(event: Konva.KonvaEventObject<PointerEvent>): [number, number] | null {
+    const position = event.target.getStage()?.getPointerPosition()
+    if (!position) return null
+    return [(position.x - pan.x) / scale, (position.y - pan.y) / scale]
+  }
+
+  // The legacy `page` on a drawing/marquee is derived from the world Y so the data
+  // model (blocks attached to a page) stays intact on the infinite board.
+  function pageOfWorldY(worldY: number): number {
+    return Math.max(0, Math.min(pageCount - 1, Math.floor(worldY / PAGE_H)))
   }
 
   function startDrawing(event: Konva.KonvaEventObject<PointerEvent>, index: number) {
@@ -559,7 +567,7 @@ export function NotebookCanvas({
       // Empty-canvas drag draws a marquee for multi-selection.
       const stage = event.target.getStage()
       if (stage && event.target === stage && onMultiSelect) {
-        const next = { page: index, start: p, end: p }
+        const next = { page: pageOfWorldY(p[1]), start: p, end: p }
         marqueeRef.current = next
         setMarquee(next)
       }
@@ -567,7 +575,7 @@ export function NotebookCanvas({
     }
     onSelect?.(null)
     if (tool === 'region') {
-      const next = { page: index, start: p, end: p }
+      const next = { page: pageOfWorldY(p[1]), start: p, end: p }
       regionRef.current = next
       regionStage.current = event.target.getStage()
       setRegion(next)
@@ -576,7 +584,7 @@ export function NotebookCanvas({
     const next = { page: index, tool, color, width: strokeWidth, points: [...p, ...p] }
     draftRef.current = next
     setDraft(next)
-    updateEdgeAutoScroll(event.evt as PointerEvent)
+    updateEdgeAutoPan(event.evt as PointerEvent)
   }
 
   function moveDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
@@ -599,12 +607,11 @@ export function NotebookCanvas({
     const next = { ...current, points }
     draftRef.current = next
     setDraft(next)
-    updateEdgeAutoScroll(event.evt as PointerEvent)
+    updateEdgeAutoPan(event.evt as PointerEvent)
   }
 
   function finishDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
-    stopAutoScroll()
-    flushGrowCommit()
+    stopAutoPan()
     const currentMarquee = marqueeRef.current
     if (currentMarquee) {
       const finalPoint = point(event)
@@ -612,8 +619,9 @@ export function NotebookCanvas({
       marqueeRef.current = null
       setMarquee(null)
       const hit = blocks
-        .filter((b) => b.page === currentMarquee.page && b.block_type !== 'annotation')
-        .filter((b) => b.x < bounds.x + bounds.width && b.x + b.w > bounds.x && b.y < bounds.y + bounds.height && b.y + b.h > bounds.y)
+        .filter((b) => b.block_type !== 'annotation')
+        .filter((b) => b.x < bounds.x + bounds.width && b.x + b.w > bounds.x
+          && b.page * PAGE_H + b.y < bounds.y + bounds.height && b.page * PAGE_H + b.y + b.h > bounds.y)
         .map((b) => b.id)
       if (bounds.width > 4 || bounds.height > 4) onMultiSelect?.(hit)
       return
@@ -636,16 +644,21 @@ export function NotebookCanvas({
       let image = ''
       try {
         overlay?.hide()
+        // Screen-space rect: world -> CSS px through the camera transform.
+        const sx = bounds.x * scale + pan.x
+        const sy = bounds.y * scale + pan.y
         const width = bounds.width * scale
         const height = bounds.height * scale
-        image = stage.toDataURL({ x: bounds.x * scale, y: bounds.y * scale, width, height,
+        image = stage.toDataURL({ x: sx, y: sy, width, height,
           pixelRatio: Math.min(4, 1500 / Math.max(width, height)), mimeType: 'image/jpeg', quality: 0.87 })
       } catch {
         onRegionError?.('Не удалось получить изображение. Попробуйте выделить область заново.')
         return
       } finally { overlay?.show() }
+      const regionPage = pageOfWorldY(bounds.y + bounds.height / 2)
+      const base = regionPage * PAGE_H
       onTrainerRegion?.({
-        page: currentRegion.page, x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.width), h: Math.round(bounds.height), image,
+        page: regionPage, x: Math.round(bounds.x), y: Math.round(bounds.y - base), w: Math.round(bounds.width), h: Math.round(bounds.height), image,
       })
       return
     }
@@ -654,95 +667,89 @@ export function NotebookCanvas({
     draftRef.current = null
     setDraft(null)
     if (current.points.length >= 4) {
-      if (current.tool === 'pen' && current.points.every((v, i) => v === current.points[i % 2])) {
-        current.points = [...current.points.slice(0, 2), current.points[0] === PAGE_W ? PAGE_W - .1 : current.points[0] + .1, current.points[1]]
+      // Convert world points to the page-local coordinates the API stores.
+      const ys = current.points.filter((_, i) => i % 2 === 1)
+      const midY = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : 0
+      const targetPage = pageOfWorldY(midY)
+      const base = targetPage * PAGE_H
+      const localPoints = current.points.map((v, i) => (i % 2 === 1 ? Math.round((v - base) * 10) / 10 : Math.round(v * 10) / 10))
+      if (current.tool === 'pen' && localPoints.every((v, i) => v === localPoints[i % 2])) {
+        localPoints[2] = localPoints[0] + 0.1
       }
-      onDraw?.(current)
+      onDraw?.({ ...current, page: targetPage, points: localPoints })
     }
   }
 
-  useEffect(() => stopAutoScroll, [])
+  useEffect(() => stopAutoPan, [])
 
-  useEffect(() => () => { if (growCommit.current) window.clearTimeout(growCommit.current) }, [])
-
-  // Compensate the scroll when the sheet grows to the left, so the view stays put.
-  useEffect(() => {
-    const shift = pendingLeftShift.current
-    if (!shift || !containerRef.current) return
-    pendingLeftShift.current = 0
-    containerRef.current.scrollLeft += shift
-  }, [grow.left])
+  // Visible world rectangle (for the infinite paper).
+  const view: View = {
+    x: -pan.x / scale,
+    y: -pan.y / scale,
+    w: size.w / scale,
+    h: size.h / scale,
+  }
 
   return (
-    <div ref={containerRef} onScroll={trackPage} className="relative h-full min-h-0 w-full overflow-auto bg-neutral-200 dark:bg-neutral-950">
-      <div className="mx-auto flex min-w-max flex-col items-center gap-8 px-4 py-6">
-        {Array.from({ length: Math.max(1, pageCount) }, (_, index) => {
-          // Each sheet's white paper is clipped to its own extension (always including A4
-          // itself), so extending sheet 1 does not add empty margins around the others.
-          const own = extent[index] ?? { left: 0, right: 0, bottom: 0 }
-          const clipX = (grow.left - Math.min(own.left, grow.left)) * scale
-          const clipY = 0
-          const clipW = (PAGE_W + Math.min(own.left, grow.left) + Math.min(own.right, grow.right)) * scale
-          const clipH = (PAGE_H + Math.min(own.bottom, grow.bottom)) * scale
-          const expanded = own.left > 0 || own.right > 0 || own.bottom > 0
-          const clip = { clipX, clipY, clipWidth: clipW, clipHeight: clipH }
-          return (
-            <div key={index} ref={(el) => { sheetRefs.current[index] = el }} className="relative">
-              <div className="mb-2 flex items-center justify-between text-sm font-medium text-neutral-600 dark:text-neutral-300">
-                <span>Лист {index + 1}</span>
-                {expanded ? <span>рабочее поле расширено</span> : <span>A4 · 210 × 297 мм</span>}
-              </div>
-              <div className="overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/5" style={{ touchAction: 'none', cursor: tool === 'select' ? 'default' : 'crosshair' }}>
-                <Stage
-                  name={`sheet-${index}`}
-                  width={sheetW * scale}
-                  height={sheetH * scale}
-                  scaleX={scale}
-                  scaleY={scale}
-                  onPointerDown={(e) => startDrawing(e, index)}
-                  onPointerMove={moveDrawing}
-                  onPointerUp={finishDrawing}
-                  onPointerLeave={finishDrawing}
-                  onClick={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
-                  onTap={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
-                >
-                  <Layer {...clip}>
-                    <Group>
-                      <Group x={originX} y={originY}>
-                        <PaperBackground paperStyle={paperStyle} width={PAGE_W} height={PAGE_H} />
-                        {blocks.filter((b) => b.page === index && b.block_type === 'trainer').map((b) => (
-                          <TrainerBlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
-                            onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
-                        ))}
-                        {blocks.filter((b) => b.page === index && b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
-                          <BlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
-                            onSelect={tool === 'select' ? onSelect : undefined} onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
-                        ))}
-                        {blocks.filter((b) => b.page === index && b.block_type === 'annotation').map((b) => (
-                          <Group key={b.id} onPointerDown={(e) => {
-                            if (tool === 'eraser') { e.cancelBubble = true; onErase?.(b.id) }
-                            else if (tool === 'select') onSelect?.(b.id)
-                          }}>
-                            <DrawingShape drawing={{ page: index, ...(b.meta as Omit<Drawing, 'page'>) }} selected={selectedId === b.id} />
-                          </Group>
-                        ))}
-                        {draft?.page === index && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
-                        {marquee?.page === index && <Rect {...regionBounds(marquee)} stroke="#2a63f6" strokeWidth={1.5 / scale} fill="rgba(42,99,246,0.10)" listening={false} />}
-                      </Group>
-                    </Group>
-                  </Layer>
-                  <Layer name="chat-selection" listening={false} {...clip}>
-                    {region?.page === index && <Rect {...regionBounds(region)} x={regionBounds(region).x + originX} y={regionBounds(region).y + originY} stroke="#2a63f6" strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} fill="rgba(42,99,246,0.12)" />}
-                  </Layer>
-                </Stage>
-              </div>
-              {inlineTrainer && inlineTrainerPage === index && (
-                <div className="pointer-events-none absolute inset-x-0 top-10 z-20 flex justify-center px-2">{inlineTrainer}</div>
-              )}
-            </div>
-          )
-        })}
-      </div>
+    <div
+      ref={containerRef}
+      onPointerDown={startPan}
+      onPointerMove={movePan}
+      onPointerUp={endPan}
+      onPointerCancel={endPan}
+      className="relative h-full min-h-0 w-full overflow-hidden bg-white"
+      style={{ touchAction: 'none', cursor: panning ? 'grabbing' : (tool === 'select' ? 'default' : 'crosshair') }}
+    >
+      <Stage
+        name="board"
+        width={size.w}
+        height={size.h}
+        x={pan.x}
+        y={pan.y}
+        scaleX={scale}
+        scaleY={scale}
+        onPointerDown={(e) => startDrawing(e, page)}
+        onPointerMove={moveDrawing}
+        onPointerUp={finishDrawing}
+        onPointerLeave={finishDrawing}
+        onClick={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
+        onTap={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
+      >
+        <Layer>
+          <Group>
+            <InfinitePaper paperStyle={paperStyle} view={view} />
+            {blocks.filter((b) => b.block_type === 'trainer').map((b) => (
+              <Group key={b.id} y={b.page * PAGE_H}>
+                <TrainerBlockNode block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
+                  onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
+              </Group>
+            ))}
+            {blocks.filter((b) => b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
+              <Group key={b.id} y={b.page * PAGE_H}>
+                <BlockNode block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
+                  onSelect={tool === 'select' ? onSelect : undefined}
+                  onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
+              </Group>
+            ))}
+            {blocks.filter((b) => b.block_type === 'annotation').map((b) => (
+              <Group key={b.id} y={b.page * PAGE_H} onPointerDown={(e) => {
+                if (tool === 'eraser') { e.cancelBubble = true; onErase?.(b.id) }
+                else if (tool === 'select') onSelect?.(b.id)
+              }}>
+                <DrawingShape drawing={{ page: b.page, ...(b.meta as Omit<Drawing, 'page'>) }} selected={selectedId === b.id} />
+              </Group>
+            ))}
+            {draft && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
+            {marquee && <Rect {...regionBounds(marquee)} stroke="#2a63f6" strokeWidth={1.5 / scale} fill="rgba(42,99,246,0.10)" listening={false} />}
+          </Group>
+        </Layer>
+        <Layer name="chat-selection" listening={false}>
+          {region && <Rect {...regionBounds(region)} stroke="#2a63f6" strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} fill="rgba(42,99,246,0.12)" />}
+        </Layer>
+      </Stage>
+      {inlineTrainer && (
+        <div className="pointer-events-none absolute inset-x-0 top-10 z-20 flex justify-center px-2">{inlineTrainer}</div>
+      )}
     </div>
   )
 }

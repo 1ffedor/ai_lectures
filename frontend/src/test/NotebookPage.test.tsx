@@ -73,13 +73,16 @@ describe('NotebookPage', () => {
     expect(screen.getByRole('link', { name: 'Скачать PDF' })).toHaveAttribute('href', '/api/lectures/lec1/pdf')
   })
 
-  it('renders each A4 sheet in the scrolling notebook', async () => {
+  it('renders the infinite drawing board instead of stacked A4 sheets', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ...lecture, page_count: 3 }) })))
     render(<MemoryRouter initialEntries={['/lectures/lec1']}><Routes>
       <Route path="/lectures/:lectureId" element={<NotebookPage />} />
     </Routes></MemoryRouter>)
-    await screen.findByText('Лист 3')
-    expect(screen.getAllByText('A4 · 210 × 297 мм')).toHaveLength(3)
+    await screen.findByText('Кинематика')
+    expect(screen.getByText(/Стр\. 1 \/ 3/)).toBeInTheDocument()
+    // No A4 sheet captions: the whole gray area is the field.
+    expect(screen.queryByText('A4 · 210 × 297 мм')).not.toBeInTheDocument()
+    expect(screen.queryByText('Лист 1')).not.toBeInTheDocument()
   })
 
   it('undoes the last scan via the API and replaces blocks', async () => {

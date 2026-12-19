@@ -7,6 +7,7 @@ const fake = vi.hoisted(() => ({
   capture: vi.fn(() => 'data:image/jpeg;base64,region'),
   hide: vi.fn(),
   show: vi.fn(),
+  camera: { x: 0, y: 0, scale: 1 },
 }))
 
 vi.mock('react-konva', () => {
@@ -15,7 +16,8 @@ vi.mock('react-konva', () => {
     toDataURL: fake.capture,
     findOne: () => ({ hide: fake.hide, show: fake.show }),
   }
-  const Stage = ({ children, onPointerDown, onPointerMove, onPointerUp }: any) => {
+  const Stage = ({ children, onPointerDown, onPointerMove, onPointerUp, x, y, scaleX }: any) => {
+    fake.camera = { x, y, scale: scaleX }
     const event = { target: { getStage: () => stage }, evt: { button: 0 } }
     return <div data-testid="mock-stage" onMouseDown={() => onPointerDown(event)} onMouseMove={() => onPointerMove(event)} onMouseUp={() => onPointerUp(event)}>{children}</div>
   }
@@ -35,8 +37,13 @@ describe('Notebook region selection', () => {
     fireEvent.mouseMove(stage)
     fireEvent.mouseUp(stage)
     expect(fake.hide).toHaveBeenCalled()
+    // The captured rect is in screen space: world coords are shifted by the camera pan.
+    const { x: panX, y: panY } = fake.camera
     expect(fake.capture).toHaveBeenCalledWith(expect.objectContaining({ x: 100, y: 80, width: 200, height: 170, mimeType: 'image/jpeg' }))
-    expect(onRegion).toHaveBeenCalledWith(expect.objectContaining({ page: 0, x: 100, y: 80, w: 200, h: 170, image: 'data:image/jpeg;base64,region' }))
+    // World coordinates of the region: screen - pan (the board auto-centres the page).
+    expect(onRegion).toHaveBeenCalledWith(expect.objectContaining({
+      page: 0, x: 100 - panX, y: 80 - panY, w: 200, h: 170, image: 'data:image/jpeg;base64,region',
+    }))
     expect(fake.show).toHaveBeenCalled()
   })
 })
