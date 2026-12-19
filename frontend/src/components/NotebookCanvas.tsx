@@ -657,8 +657,18 @@ export function NotebookCanvas({
       } finally { overlay?.show() }
       const regionPage = pageOfWorldY(bounds.y + bounds.height / 2)
       const base = regionPage * PAGE_H
+      // The infinite board lets the marquee cross the sheet edges, but the API stores
+      // page-local coordinates strictly inside the page — clamp the region to the sheet.
+      const regionX = Math.max(0, Math.min(PAGE_W, Math.round(bounds.x)))
+      const regionY = Math.max(0, Math.min(PAGE_H, Math.round(bounds.y - base)))
+      const regionW = Math.max(0, Math.min(PAGE_W - regionX, Math.round(bounds.width)))
+      const regionH = Math.max(0, Math.min(PAGE_H - regionY, Math.round(bounds.height)))
+      if (regionW < 12 || regionH < 12) {
+        onRegionError?.('Выделенная область выходит за пределы листа — выделите фрагмент внутри страницы.')
+        return
+      }
       onTrainerRegion?.({
-        page: regionPage, x: Math.round(bounds.x), y: Math.round(bounds.y - base), w: Math.round(bounds.width), h: Math.round(bounds.height), image,
+        page: regionPage, x: regionX, y: regionY, w: regionW, h: regionH, image,
       })
       return
     }

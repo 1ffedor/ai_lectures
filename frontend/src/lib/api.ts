@@ -21,14 +21,22 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   })
   if (!res.ok) {
-    let detail = res.statusText
+    let detail: unknown = res.statusText
     try {
       const data = await res.json()
       detail = data.detail ?? detail
     } catch {
       /* ignore */
     }
-    throw new Error(detail)
+    // FastAPI validation errors come back as a list of objects — unwrap them into a readable message.
+    if (Array.isArray(detail)) {
+      detail = detail
+        .map((item) => (item && typeof item === 'object' && 'msg' in item ? String((item as { msg: unknown }).msg) : String(item)))
+        .join('; ') || 'Проверьте введённые данные'
+    } else if (detail && typeof detail === 'object') {
+      detail = 'Ошибка запроса'
+    }
+    throw new Error(String(detail))
   }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
