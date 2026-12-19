@@ -12,6 +12,8 @@ const fake = vi.hoisted(() => ({
   show: vi.fn(),
   stages: {} as Record<string, { down: any; move: any; up: any; background: any; stage: any }>,
   scale: 1,
+  panX: 0,
+  panY: 0,
 }))
 
 vi.mock('react-konva', () => {
@@ -21,8 +23,10 @@ vi.mock('react-konva', () => {
     findOne: () => ({ hide: fake.hide, show: fake.show }),
   }
   stage.getStage = () => stage
-  const Stage = ({ children, onPointerDown, onPointerMove, onPointerUp, scaleX, name }: any) => {
+  const Stage = ({ children, onPointerDown, onPointerMove, onPointerUp, scaleX, name, x, y }: any) => {
     fake.scale = scaleX
+    fake.panX = x
+    fake.panY = y
     // A pointer-down on the stage background (target === stage) starts a marquee in select mode.
     const background = { target: stage, evt: { button: 0 } }
     fake.stages[name] = { down: onPointerDown, move: onPointerMove, up: onPointerUp, background, stage }
@@ -44,6 +48,11 @@ vi.mock('react-konva', () => {
   return { Stage, Group, Layer: Group, Rect: Stub, Line: Stub, Arrow: Stub, Ellipse: Stub, Image: Stub, Transformer: Stub, Text: Stub }
 })
 vi.mock('use-image', () => ({ default: () => [null, 'loading'] }))
+
+/** World (board) coordinates -> screen CSS px for the current camera. */
+function onBoard(wx: number, wy: number) {
+  return { x: wx * fake.scale + fake.panX, y: wy * fake.scale + fake.panY }
+}
 
 beforeEach(() => {
   fake.stages = {}
@@ -205,12 +214,11 @@ describe('NotebookPage keyboard shortcuts', () => {
     // Select via the canvas is simulated by dispatching a marquee over the first block.
     fireEvent.keyDown(window, { key: 'v' })
     // jsdom has no layout, so map sheet pixels -> css px through the scale the Stage received.
-    const base = fake.scale
-    const h = fake.stages['sheet-0']
+    const h = fake.stages['board']
     // drag a marquee that comfortably encloses block b1 (56,64,200x40)
-    fake.position = { x: 40 * base, y: 50 * base }
+    fake.position = onBoard(40, 50)
     h.down({ ...h.background, evt: { button: 0 } })
-    fake.position = { x: 300 * base, y: 130 * base }
+    fake.position = onBoard(300, 130)
     h.up(h.background)
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Блок' })).toHaveAttribute('aria-selected', 'true'))
     fireEvent.keyDown(window, { key: 'ArrowRight' })
@@ -235,9 +243,9 @@ describe('NotebookPage trainer widget on a board region', () => {
   /** Drag a rectangle with the region tool on the first sheet. */
   function dragRegion() {
     const stage = screen.getAllByTestId('mock-stage')[0]
-    fake.position = { x: 60, y: 60 }
+    fake.position = onBoard(60, 60)
     fireEvent.mouseDown(stage)
-    fake.position = { x: 260, y: 180 }
+    fake.position = onBoard(260, 180)
     fireEvent.mouseMove(stage)
     fireEvent.mouseUp(stage)
   }
@@ -308,11 +316,10 @@ describe('NotebookPage trainer widget on a board region', () => {
     renderNotebook()
     await screen.findByText('Кинематика')
     fireEvent.keyDown(window, { key: 'v' })
-    const base = fake.scale
-    const h = fake.stages['sheet-0']
-    fake.position = { x: 40 * base, y: 50 * base }
+    const h = fake.stages['board']
+    fake.position = onBoard(40, 50)
     h.down({ ...h.background, evt: { button: 0 } })
-    fake.position = { x: 300 * base, y: 130 * base }
+    fake.position = onBoard(300, 130)
     h.up(h.background)
     // the block inspector shows both actions for a text block
     expect(await screen.findByRole('button', { name: 'Сделать тренажёр' })).toBeInTheDocument()
@@ -352,11 +359,10 @@ describe('NotebookPage trainer widget on a board region', () => {
     renderNotebook()
     await screen.findByText('Кинематика')
     // select the trainer widget by marquee and open it from the inspector
-    const base = fake.scale
-    const h = fake.stages['sheet-0']
-    fake.position = { x: 380 * base, y: 380 * base }
+    const h = fake.stages['board']
+    fake.position = onBoard(380, 380)
     h.down({ ...h.background, evt: { button: 0 } })
-    fake.position = { x: 600 * base, y: 520 * base }
+    fake.position = onBoard(600, 520)
     h.up(h.background)
     await user.click(await screen.findByRole('button', { name: 'Открыть тренажёр' }))
     const overlay = await screen.findByTestId('trainer-overlay')

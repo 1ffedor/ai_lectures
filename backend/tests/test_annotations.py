@@ -14,16 +14,16 @@ def test_annotation_persists_on_page_and_can_be_erased(client):
     assert client.get(path).json()['blocks'] == []
 
 
-def test_annotation_may_extend_beyond_a4_workspace_but_not_to_infinity(client):
+def test_annotation_may_extend_infinitely_in_all_directions_but_not_to_infinity(client):
     discipline = client.post('/api/disciplines', json={'title': 'Workspace'}).json()
     lecture = client.post(f"/api/disciplines/{discipline['id']}/lectures", json={'title': 'Wide'}).json()
     path = f"/api/lectures/{lecture['id']}/annotations"
-    # the workspace grows left (negative x), right and down past the A4 sheet
-    extended = client.post(path, json={'page': 0, 'tool': 'line', 'color': '#2a63f6', 'width': 3, 'points': [-120, 40, 950, 1300]})
+    # the drawing field is infinite: left (negative x), up (negative y), right and down past A4
+    extended = client.post(path, json={'page': 0, 'tool': 'line', 'color': '#2a63f6', 'width': 3, 'points': [-120, -40, 950, 1300]})
     assert extended.status_code == 201
-    assert extended.json()['meta']['points'] == [-120, 40, 950, 1300]
-    # but a runaway coordinate is still rejected
+    assert extended.json()['meta']['points'] == [-120, -40, 950, 1300]
+    # but a runaway coordinate is still rejected on any axis
     too_far = client.post(path, json={'page': 0, 'tool': 'line', 'color': '#2a63f6', 'width': 3, 'points': [-5000, 0, 0, 0]})
     assert too_far.status_code == 400
-    above_top = client.post(path, json={'page': 0, 'tool': 'line', 'color': '#2a63f6', 'width': 3, 'points': [0, -5, 10, 10]})
+    above_top = client.post(path, json={'page': 0, 'tool': 'line', 'color': '#2a63f6', 'width': 3, 'points': [0, -5000, 10, 10]})
     assert above_top.status_code == 400

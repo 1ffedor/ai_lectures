@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType }
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, notebookPdfUrl } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
-import { NotebookCanvas, type BoardGrow, type Drawing, type DrawTool, type ChatRegion, type SelectedRegion, type ViewStyle, type ZoomMode } from '../components/NotebookCanvas'
+import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion, type SelectedRegion, type ViewStyle, type ZoomMode } from '../components/NotebookCanvas'
 import { LectureChat } from '../components/LectureChat'
 import { TrainerOverlay } from '../components/TrainerOverlay'
 import { Inspector, BlockInspector, useInspectorState, type InspectorTab } from '../components/Inspector'
@@ -69,13 +69,6 @@ const VIEW_STYLE_KEY = 'notebook-view-style'
 function readViewStyle(): ViewStyle {
   const raw = localStorage.getItem(VIEW_STYLE_KEY)
   return raw === 'text' || raw === 'mixed' || raw === 'handwriting' ? raw : 'handwriting'
-}
-
-/** Saved workspace extension of a sheet; zeroes when the sheet was never grown. */
-function growForPage(board: LectureDetail['board_grow'], page: number): BoardGrow {
-  const entry = board?.[String(page)]
-  if (!entry) return { left: 0, right: 0, bottom: 0 }
-  return { left: entry.left || 0, right: entry.right || 0, bottom: entry.bottom || 0 }
 }
 
 export function NotebookPage() {
@@ -398,17 +391,6 @@ export function NotebookPage() {
     setTrainerRegion(region)
     setTrainerTitle(block.ocr_text || block.semantic || '')
     setTrainerKind('simulation')
-  }
-
-  async function saveBoardGrow(bounds: BoardGrow, growPage: number) {
-    if (!lectureId || !lecture) return
-    const next = { ...(lecture.board_grow ?? {}), [String(growPage)]: bounds }
-    setLecture((prev) => (prev ? { ...prev, board_grow: next } : prev))
-    try {
-      await api.updateLecture(lectureId, { board_grow: next } as Record<string, unknown>)
-    } catch {
-      // The extension is a nicety: the drawing itself is already saved.
-    }
   }
 
   async function createTrainerOnRegion() {
@@ -850,10 +832,6 @@ export function NotebookPage() {
                 onRetry={activeTrainer.retry}
               />
             )}
-            inlineTrainerPage={trainerBlock ? trainerBlock.page : page}
-            initialGrow={growForPage(lecture.board_grow, page)}
-            initialGrowPage={page}
-            onGrowCommit={(bounds, growPage) => void saveBoardGrow(bounds, growPage)}
           />
         </div>
         <Inspector

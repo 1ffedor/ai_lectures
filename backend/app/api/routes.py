@@ -27,7 +27,8 @@ from app.services.notebook_pdf import export_notebook
 
 router = APIRouter()
 
-# How far the drawing workspace may extend beyond the A4 sheet (in page px).
+# How far a drawing may extend beyond the page's A4 box (in page px). The board is
+# infinite; this is only a sanity bound so a stray coordinate cannot explode the canvas.
 MAX_GROW = 2400
 
 
@@ -204,10 +205,10 @@ def delete_lecture(lecture_id: str, db: Session = Depends(get_db)):
 def create_annotation(lecture_id: str, payload: AnnotationCreate, db: Session = Depends(get_db)):
     lecture = _get_or_404(db, Lecture, lecture_id)
     points = payload.points
-    # The drawing workspace grows left/right/down past the A4 sheet: only the upper-left
-    # corner is fixed, and growth is capped so a stray value cannot explode the canvas.
-    if len(points) % 2 or any(not -MAX_GROW <= x <= 794 + MAX_GROW for x in points[::2]) or any(not 0 <= y <= 1123 + MAX_GROW for y in points[1::2]):
-        raise HTTPException(status_code=400, detail='Координаты рисунка вне листа')
+    # The drawing field is infinite in all directions: points may be negative (left/up)
+    # or beyond the A4 box (right/down). A generous bound keeps a stray value in check.
+    if len(points) % 2 or any(not -MAX_GROW <= x <= 794 + MAX_GROW for x in points[::2]) or any(not -MAX_GROW <= y <= 1123 + MAX_GROW for y in points[1::2]):
+        raise HTTPException(status_code=400, detail='Координаты рисунка вне поля')
     if payload.page >= lecture.page_count:
         raise HTTPException(status_code=400, detail='Лист не найден')
     existing = db.query(Block).filter_by(lecture_id=lecture_id).order_by(Block.z_index.desc()).first()
