@@ -24,6 +24,14 @@ export function TrainerOverlay({ block, state, onClose, onRetry }: Props) {
       <header className="flex shrink-0 items-center gap-2 border-b border-neutral-200 px-3 py-2 dark:border-neutral-700">
         <span className="rounded-full bg-brand-primary px-2 py-0.5 text-[11px] font-semibold text-white">Тренажёр</span>
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+        {state.status === 'generating' && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-brand-primary-hover dark:bg-indigo-950 dark:text-indigo-300" data-testid="trainer-status">
+            <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-brand-primary" aria-hidden="true" />
+            генерируется…
+          </span>
+        )}
+        {state.status === 'ready' && <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" data-testid="trainer-status">готов</span>}
+        {state.status === 'error' && <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:bg-red-950/40 dark:text-red-300" data-testid="trainer-status">ошибка</span>}
         <button type="button" onClick={onClose} aria-label="Закрыть тренажёр" className="grid h-7 w-7 place-items-center rounded-lg text-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800">×</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3 text-sm">

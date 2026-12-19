@@ -48,6 +48,26 @@ def test_lecture_for_missing_discipline(client):
     assert r.status_code == 404
 
 
+def test_board_grow_is_persisted_per_sheet(client):
+    d = _mk_discipline(client)
+    lec = client.post(f"/api/disciplines/{d['id']}/lectures", json={"title": "L"}).json()
+    path = f"/api/lectures/{lec['id']}"
+    assert client.get(path).json()["board_grow"] == {}
+
+    r = client.patch(path, json={"board_grow": {"0": {"left": 160, "right": 80, "bottom": 40}}})
+    assert r.status_code == 200, r.text
+    assert client.get(path).json()["board_grow"] == {"0": {"left": 160.0, "right": 80.0, "bottom": 40.0}}
+
+    # coordinates outside the allowed growth or on a missing sheet are dropped/clamped
+    client.patch(path, json={"board_grow": {"0": {"left": -50, "right": 999999, "bottom": 0}, "5": {"left": 10}}})
+    stored = client.get(path).json()["board_grow"]
+    assert stored == {"0": {"left": 0.0, "right": 2400.0, "bottom": 0.0}}
+
+    # a normal title patch does not wipe the extension
+    client.patch(path, json={"title": "L2"})
+    assert client.get(path).json()["board_grow"] == stored
+
+
 def test_block_update_moves_and_extends_pages(client):
     d = _mk_discipline(client)
     lec = client.post(

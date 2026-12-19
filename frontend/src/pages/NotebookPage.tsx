@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType }
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, notebookPdfUrl } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
-import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion, type SelectedRegion, type ViewStyle, type ZoomMode } from '../components/NotebookCanvas'
+import { NotebookCanvas, type BoardGrow, type Drawing, type DrawTool, type ChatRegion, type SelectedRegion, type ViewStyle, type ZoomMode } from '../components/NotebookCanvas'
 import { LectureChat } from '../components/LectureChat'
 import { TrainerOverlay } from '../components/TrainerOverlay'
 import { Inspector, BlockInspector, useInspectorState, type InspectorTab } from '../components/Inspector'
@@ -69,6 +69,13 @@ const VIEW_STYLE_KEY = 'notebook-view-style'
 function readViewStyle(): ViewStyle {
   const raw = localStorage.getItem(VIEW_STYLE_KEY)
   return raw === 'text' || raw === 'mixed' || raw === 'handwriting' ? raw : 'handwriting'
+}
+
+/** Saved workspace extension of a sheet; zeroes when the sheet was never grown. */
+function growForPage(board: LectureDetail['board_grow'], page: number): BoardGrow {
+  const entry = board?.[String(page)]
+  if (!entry) return { left: 0, right: 0, bottom: 0 }
+  return { left: entry.left || 0, right: entry.right || 0, bottom: entry.bottom || 0 }
 }
 
 export function NotebookPage() {
@@ -393,6 +400,17 @@ export function NotebookPage() {
     setTrainerKind('simulation')
   }
 
+  async function saveBoardGrow(bounds: BoardGrow, growPage: number) {
+    if (!lectureId || !lecture) return
+    const next = { ...(lecture.board_grow ?? {}), [String(growPage)]: bounds }
+    setLecture((prev) => (prev ? { ...prev, board_grow: next } : prev))
+    try {
+      await api.updateLecture(lectureId, { board_grow: next } as Record<string, unknown>)
+    } catch {
+      // The extension is a nicety: the drawing itself is already saved.
+    }
+  }
+
   async function createTrainerOnRegion() {
     if (!lectureId || !trainerRegion) return
     setCreatingTrainer(true)
@@ -407,9 +425,10 @@ export function NotebookPage() {
       setPage(block.page)
       setSelectedId(block.id)
       setSelectedIds([block.id])
-      // The trainer opens right on the board and starts generating from its fragment.
+      // The trainer is saved to the lecture's trainers immediately (it already appears in
+      // «Мои тренажёры» as «генерируется…»), then opens on the board and starts generating.
       setActiveTrainerBlockId(block.id)
-      toast('Тренажёр создан на доске', 'success')
+      toast('Тренажёр сохранён в «Моих тренажёрах» и генерируется…', 'success')
     } catch (e) {
       toast((e as Error).message, 'error')
     } finally {
@@ -423,6 +442,21 @@ export function NotebookPage() {
   )
   const activeTrainerId = trainerBlock && typeof trainerBlock.meta.trainer_id === 'string' ? trainerBlock.meta.trainer_id : ''
   const activeTrainer = useTrainerSimulation(activeTrainerId, Boolean(trainerBlock))
+
+  // When the generated app is ready the card should say so as well (and the saved
+  // trainers list already marks it as ready), so mirror the state onto the block.
+  useEffect(() => {
+    const state = activeTrainer.state
+    if (!trainerBlock || state.status !== 'ready') return
+    const status = state.status
+    const title = state.title || (typeof trainerBlock.meta.title === 'string' ? trainerBlock.meta.title : '')
+    if (trainerBlock.meta.status === status && trainerBlock.meta.title === title && trainerBlock.semantic === title) return
+    const blockId = trainerBlock.id
+    setLecture((prev) => prev ? {
+      ...prev,
+      blocks: prev.blocks.map((b) => b.id === blockId ? { ...b, semantic: title, meta: { ...b.meta, title, status } } : b),
+    } : prev)
+  }, [trainerBlock, activeTrainer.state])
 
   function openTrainerBlock(block: LectureDetail['blocks'][number]) {
     if (block.block_type === 'trainer' && typeof block.meta.trainer_id === 'string' && block.meta.trainer_id) {
@@ -776,7 +810,7 @@ export function NotebookPage() {
 
       {error && <p role="alert" className="bg-red-50 px-3 py-1.5 text-sm text-red-600">{error}</p>}
 
-      <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <div className="min-h-0 min-w-0 flex-1">
           <NotebookCanvas
             blocks={lecture.blocks}
@@ -817,6 +851,9 @@ export function NotebookPage() {
               />
             )}
             inlineTrainerPage={trainerBlock ? trainerBlock.page : page}
+            initialGrow={growForPage(lecture.board_grow, page)}
+            initialGrowPage={page}
+            onGrowCommit={(bounds, growPage) => void saveBoardGrow(bounds, growPage)}
           />
         </div>
         <Inspector

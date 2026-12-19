@@ -49,7 +49,7 @@ export type Block = {
   meta: Record<string, unknown>
 }
 
-export type LectureDetail = Lecture & { blocks: Block[] }
+export type LectureDetail = Lecture & { blocks: Block[]; board_grow?: Record<string, { left: number; right: number; bottom: number }> }
 
 export type SavedTrainer = {
   trainer_id: string

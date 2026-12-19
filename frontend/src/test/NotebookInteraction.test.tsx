@@ -323,6 +323,29 @@ describe('NotebookPage trainer widget on a board region', () => {
     expect(calls.some((c) => c.url === '/api/blocks/b1/image' && c.method === 'GET')).toBe(true)
   })
 
+  it('shows the trainer as generating while it is created on the board and lists it among trainers', async () => {
+    const calls = mockServer()
+    const user = userEvent.setup()
+    renderNotebook()
+    await screen.findByText('Кинематика')
+    await user.click(screen.getByRole('tab', { name: 'AI-чат' }))
+    await user.click(screen.getByRole('button', { name: '▧ Выделить область на лекции' }))
+    dragRegion()
+    await user.click(await screen.findByRole('button', { name: 'Сделать тренажёр' }))
+    await screen.findByRole('dialog', { name: 'Тренажёр по фрагменту' })
+    await user.type(screen.getByLabelText(/Название/), 'F = ma')
+    await user.click(screen.getByRole('button', { name: 'Создать тренажёр' }))
+
+    // immediately after creation the trainer is open and reported as generating
+    const overlay = await screen.findByTestId('trainer-overlay')
+    expect(within(overlay).getByTestId('trainer-status')).toHaveTextContent(/генерируется/)
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/trainer/tr1/simulate' && c.method === 'POST')).toBe(true))
+    // the saved trainers list is reachable from the lecture and gets its own request
+    expect(screen.getByRole('link', { name: 'Тренажёры' })).toHaveAttribute('href', '/lectures/lec1/trainers')
+    // once the app is ready, the status switches to ready
+    await waitFor(() => expect(within(overlay).getByTestId('trainer-status')).toHaveTextContent('готов'), { timeout: 4000 })
+  })
+
   it('renders the draft progress of a trainer block opened on the board', async () => {
     mockServer({ trainerBlock: true })
     const user = userEvent.setup()

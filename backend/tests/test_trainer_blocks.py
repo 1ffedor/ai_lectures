@@ -28,6 +28,46 @@ def test_trainer_block_is_created_on_region_and_persists(client):
     assert client.get(f'/api/trainer/{trainer_id}').status_code == 200
 
 
+    # a freshly created trainer is a draft and is not in the saved list until generation starts
+    assert all(t['trainer_id'] != trainer_id for t in client.get('/api/trainer/saved').json())
+
+
+def test_trainer_block_appears_in_saved_trainers_while_generating(client, monkeypatch):
+    import base64
+    from app.api import trainer_routes
+
+    def slow_stream(settings, jpeg, on_progress=None):
+        import time
+        time.sleep(0.3)
+        return {'title': 'F = ma', 'html': '<!doctype html><html><body><script>1</script></body></html>'}
+
+    monkeypatch.setattr(trainer_routes, 'stream_simulation', slow_stream)
+    lecture = _lecture(client)
+    block = client.post(
+        f"/api/lectures/{lecture['id']}/trainer-blocks",
+        json={'page': 0, 'x': 10, 'y': 10, 'w': 200, 'h': 120, 'kind': 'simulation', 'title': 'F = ma',
+              'image': 'data:image/jpeg;base64,' + base64.b64encode(_jpeg()).decode()},
+    ).json()
+    trainer_id = block['meta']['trainer_id']
+    started = client.post(f'/api/trainer/{trainer_id}/simulate')
+    assert started.status_code == 200
+
+    listed = client.get(f"/api/trainer/saved?lecture_id={lecture['id']}").json()
+    entry = next(t for t in listed if t['trainer_id'] == trainer_id)
+    assert entry['status'] == 'generating'
+
+    import time
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        listed = client.get(f"/api/trainer/saved?lecture_id={lecture['id']}").json()
+        entry = next(t for t in listed if t['trainer_id'] == trainer_id)
+        if entry['status'] == 'ready':
+            break
+        time.sleep(0.05)
+    assert entry['status'] == 'ready'
+    assert entry['title'] == 'F = ma'
+
+
 def test_trainer_block_can_attach_existing_trainer_and_be_deleted(client):
     lecture = _lecture(client)
     path = f"/api/lectures/{lecture['id']}"

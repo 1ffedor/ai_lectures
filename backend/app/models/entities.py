@@ -55,6 +55,8 @@ class Lecture(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     paper_style: Mapped[str] = mapped_column(String(32), default="lined")
     page_count: Mapped[int] = mapped_column(Integer, default=1)
+    # Per-sheet workspace extension: {"0": {"left": 80, "right": 0, "bottom": 0}}
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
 
     discipline: Mapped["Discipline"] = relationship(back_populates="lectures")
     scans: Mapped[list["Scan"]] = relationship(

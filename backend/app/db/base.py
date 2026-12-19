@@ -31,11 +31,29 @@ def get_engine():
     return _make_engine(get_settings().database_url)
 
 
+def _add_missing_columns(eng) -> None:
+    """Lightweight in-place upgrade for SQLite databases created by older versions.
+
+    `create_all` never alters existing tables, so columns added later must be added
+    manually. Only additive JSON columns are handled here on purpose.
+    """
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(eng)
+    if "lectures" in inspector.get_table_names():
+        columns = {c["name"] for c in inspector.get_columns("lectures")}
+        if "meta" not in columns:
+            with eng.begin() as conn:
+                conn.execute(text("ALTER TABLE lectures ADD COLUMN meta JSON DEFAULT '{}'"))
+
+
 def init_db(engine=None) -> None:
     from app import models  # noqa: F401  (register mappers)
 
     eng = engine or get_engine()
     Base.metadata.create_all(eng)
+    if eng.dialect.name == "sqlite":
+        _add_missing_columns(eng)
 
 
 _SessionLocal: sessionmaker | None = None

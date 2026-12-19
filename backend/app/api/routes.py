@@ -131,6 +131,7 @@ def get_lecture(lecture_id: str, db: Session = Depends(get_db)):
         .all()
     )
     data = LectureOut.model_validate(lec).model_dump()
+    data['board_grow'] = (lec.meta or {}).get('board_grow', {})
     data["blocks"] = [BlockOut.model_validate(b).model_dump() for b in blocks]
     return data
 
@@ -164,8 +165,25 @@ def lecture_pdf(lecture_id: str, db: Session = Depends(get_db)):
 @router.patch("/api/lectures/{lecture_id}", response_model=LectureOut)
 def update_lecture(lecture_id: str, payload: LectureUpdate, db: Session = Depends(get_db)):
     lec = _get_or_404(db, Lecture, lecture_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    grow = data.pop('board_grow', None)
+    for field, value in data.items():
         setattr(lec, field, value)
+    if grow is not None:
+        # The board extension is stored as a per-lecture map: {page: {left, right, bottom}}.
+        # Values are clamped to the same limit as annotation coordinates.
+        clean: dict[str, dict[str, float]] = {}
+        for page_key, bounds in grow.items():
+            try:
+                page_index = int(page_key)
+            except (TypeError, ValueError):
+                continue
+            if page_index < 0 or page_index >= max(1, lec.page_count):
+                continue
+            entry = {k: round(max(0.0, min(float(bounds.get(k, 0) or 0), MAX_GROW)), 1) for k in ('left', 'right', 'bottom')}
+            if any(entry.values()):
+                clean[str(page_index)] = entry
+        lec.meta = {**(lec.meta or {}), 'board_grow': clean}
     db.commit()
     db.refresh(lec)
     return lec
