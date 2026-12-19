@@ -40,6 +40,8 @@ type Props = {
   onOpenTrainer?: (trainerId: string) => void
   zoomMode?: ZoomMode | null
   onWheelZoom?: (direction: 1 | -1) => void
+  /** Called when drawing reaches the sheet edge and the sheet must grow. */
+  onGrow?: (page: number, bounds: { left: number; right: number; bottom: number }) => void
 }
 
 export function regionBounds(region: RegionDraft) {
@@ -334,6 +336,7 @@ export function NotebookCanvas({
   onOpenTrainer,
   zoomMode = null,
   onWheelZoom,
+  onGrow,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const sheetRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -346,13 +349,23 @@ export function NotebookCanvas({
   const [region, setRegion] = useState<RegionDraft | null>(null)
   const [marquee, setMarquee] = useState<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
   const marqueeRef = useRef<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
+  // Growing workspace: extra margins so the sheet can extend left/right/down while drawing.
+  const [grow, setGrow] = useState({ left: 0, right: 0, bottom: 0 })
+  const growRef = useRef(grow)
+  const autoScroll = useRef<{ raf: number | null; dy: number; dx: number }>({ raf: null, dy: 0, dx: 0 })
+  const pendingLeftShift = useRef(0)
+
+  const sheetW = PAGE_W + grow.left + grow.right
+  const sheetH = PAGE_H + grow.bottom
+  const originX = grow.left
+  const originY = 0
 
   // Zoom is expressed relative to the "fit width" base: at zoom=1 the sheet fits the
   // viewport width; "100%" means one sheet pixel per CSS pixel; "fit" also fits height.
   // Kept as pure functions of the (integer) zoom state so scale never accumulates float error.
   const scaleBase = zoomMode === 'fit'
-    ? Math.max(0.25, Math.min((availableWidth - 32) / PAGE_W, (window.innerHeight - 140) / PAGE_H))
-    : zoomMode === '100' ? 1 : Math.max(0.25, Math.min(1, (availableWidth - 32) / PAGE_W))
+    ? Math.max(0.25, Math.min((availableWidth - 32) / sheetW, (window.innerHeight - 140) / sheetH))
+    : zoomMode === '100' ? 1 : Math.max(0.25, Math.min(1, (availableWidth - 32) / sheetW))
   // At zoom=1 the sheet fits the viewport width; "100%" is one sheet pixel per CSS pixel.
   const scale = zoomMode === 'fit' || zoomMode === '100' ? scaleBase : scaleBase * zoom
   const selectedSet = new Set(selectedIds ?? (selectedId ? [selectedId] : []))
@@ -407,7 +420,74 @@ export function NotebookCanvas({
   function point(event: Konva.KonvaEventObject<PointerEvent>): [number, number] | null {
     const position = event.target.getStage()?.getPointerPosition()
     if (!position) return null
-    return [Math.max(0, Math.min(PAGE_W, position.x / scale)), Math.max(0, Math.min(PAGE_H, position.y / scale))]
+    const g = growRef.current
+    return [
+      Math.max(-g.left, Math.min(PAGE_W + g.right, position.x / scale - originX)),
+      Math.max(0, Math.min(PAGE_H + g.bottom, position.y / scale)),
+    ]
+  }
+
+  // While drawing, auto-pan when the pointer nears a viewport edge and grow the sheet
+  // beyond its A4 bounds so a stroke can continue left, right or down.
+  function stopAutoScroll() {
+    if (autoScroll.current.raf !== null) cancelAnimationFrame(autoScroll.current.raf)
+    autoScroll.current = { raf: null, dy: 0, dx: 0 }
+  }
+
+  function startAutoScroll() {
+    if (autoScroll.current.raf !== null) return
+    function tick() {
+      const state = autoScroll.current
+      const container = containerRef.current
+      if (!container || (state.dy === 0 && state.dx === 0)) {
+        state.raf = null
+        return
+      }
+      const before = { top: container.scrollTop, left: container.scrollLeft }
+      container.scrollTop += state.dy
+      container.scrollLeft += state.dx
+      // Growing when the pointer keeps pushing at the very edge (no scroll left to do).
+      const atBottom = state.dy > 0 && container.scrollTop === before.top
+      const atRight = state.dx > 0 && container.scrollLeft === before.left
+      const atLeft = state.dx < 0 && container.scrollLeft === before.left
+      if (atBottom || atRight || atLeft) {
+        const g = growRef.current
+        const next = {
+          left: atLeft ? g.left + 80 : g.left,
+          right: atRight ? g.right + 80 : g.right,
+          bottom: atBottom ? g.bottom + 80 : g.bottom,
+        }
+        if (next !== g) {
+          growRef.current = next
+          // Growing to the left shifts the sheet right in page space; keep the viewport
+          // anchored so the stroke does not jump under the pointer.
+          if (next.left !== g.left) pendingLeftShift.current = (next.left - g.left) * scale
+          setGrow(next)
+          onGrow?.(page, next)
+        }
+      }
+      state.raf = requestAnimationFrame(tick)
+    }
+    autoScroll.current.raf = requestAnimationFrame(tick)
+  }
+
+  function updateEdgeAutoScroll(evt: PointerEvent) {
+    const container = containerRef.current
+    if (!container) return
+    const rect = container.getBoundingClientRect()
+    const edge = 48
+    const x = evt.clientX
+    const y = evt.clientY
+    let dx = 0
+    let dy = 0
+    if (x > rect.right - edge) dx = 14
+    else if (x < rect.left + edge) dx = -14
+    if (y > rect.bottom - edge) dy = 14
+    else if (y < rect.top + edge) dy = -14
+    autoScroll.current.dx = dx
+    autoScroll.current.dy = dy
+    if (dx || dy) startAutoScroll()
+    else stopAutoScroll()
   }
 
   function startDrawing(event: Konva.KonvaEventObject<PointerEvent>, index: number) {
@@ -435,6 +515,7 @@ export function NotebookCanvas({
     const next = { page: index, tool, color, width: strokeWidth, points: [...p, ...p] }
     draftRef.current = next
     setDraft(next)
+    updateEdgeAutoScroll(event.evt as PointerEvent)
   }
 
   function moveDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
@@ -457,9 +538,11 @@ export function NotebookCanvas({
     const next = { ...current, points }
     draftRef.current = next
     setDraft(next)
+    updateEdgeAutoScroll(event.evt as PointerEvent)
   }
 
   function finishDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
+    stopAutoScroll()
     const currentMarquee = marqueeRef.current
     if (currentMarquee) {
       const finalPoint = point(event)
@@ -514,19 +597,29 @@ export function NotebookCanvas({
     }
   }
 
+  useEffect(() => stopAutoScroll, [])
+
+  // Compensate the scroll when the sheet grows to the left, so the view stays put.
+  useEffect(() => {
+    const shift = pendingLeftShift.current
+    if (!shift || !containerRef.current) return
+    pendingLeftShift.current = 0
+    containerRef.current.scrollLeft += shift
+  }, [grow.left])
+
   return (
     <div ref={containerRef} onScroll={trackPage} className="relative h-full min-h-0 w-full overflow-auto bg-neutral-200 dark:bg-neutral-950">
       <div className="mx-auto flex min-w-max flex-col items-center gap-8 px-4 py-6">
         {Array.from({ length: Math.max(1, pageCount) }, (_, index) => (
           <div key={index} ref={(el) => { sheetRefs.current[index] = el }} className="relative">
-            <div className="mb-2 flex items-center justify-between text-xs text-neutral-500">
-              <span>Лист {index + 1}</span><span>A4 · 210 × 297 мм</span>
+            <div className="mb-2 flex items-center justify-between text-sm font-medium text-neutral-600 dark:text-neutral-300">
+              <span>Лист {index + 1}</span>{grow.left > 0 || grow.right > 0 || grow.bottom > 0 ? <span>рабочее поле расширено</span> : <span>A4 · 210 × 297 мм</span>}
             </div>
             <div className="overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/5" style={{ touchAction: 'none', cursor: tool === 'select' ? 'default' : 'crosshair' }}>
               <Stage
                 name={`sheet-${index}`}
-                width={PAGE_W * scale}
-                height={PAGE_H * scale}
+                width={sheetW * scale}
+                height={sheetH * scale}
                 scaleX={scale}
                 scaleY={scale}
                 onPointerDown={(e) => startDrawing(e, index)}
@@ -538,29 +631,31 @@ export function NotebookCanvas({
               >
                 <Layer>
                   <Group>
-                    <PaperBackground paperStyle={paperStyle} />
-                    {blocks.filter((b) => b.page === index && b.block_type === 'trainer').map((b) => (
-                      <TrainerBlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
-                        onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} onOpen={onOpenTrainer} />
-                    ))}
-                    {blocks.filter((b) => b.page === index && b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
-                      <BlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
-                        onSelect={tool === 'select' ? onSelect : undefined} onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
-                    ))}
-                    {blocks.filter((b) => b.page === index && b.block_type === 'annotation').map((b) => (
-                      <Group key={b.id} onPointerDown={(e) => {
-                        if (tool === 'eraser') { e.cancelBubble = true; onErase?.(b.id) }
-                        else if (tool === 'select') onSelect?.(b.id)
-                      }}>
-                        <DrawingShape drawing={{ page: index, ...(b.meta as Omit<Drawing, 'page'>) }} selected={selectedId === b.id} />
-                      </Group>
-                    ))}
-                    {draft?.page === index && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
-                    {marquee?.page === index && <Rect {...regionBounds(marquee)} stroke="#2a63f6" strokeWidth={1.5 / scale} fill="rgba(42,99,246,0.10)" listening={false} />}
+                    <Group x={originX} y={originY}>
+                      <PaperBackground paperStyle={paperStyle} width={PAGE_W} height={PAGE_H} />
+                      {blocks.filter((b) => b.page === index && b.block_type === 'trainer').map((b) => (
+                        <TrainerBlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
+                          onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} onOpen={onOpenTrainer} />
+                      ))}
+                      {blocks.filter((b) => b.page === index && b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
+                        <BlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
+                          onSelect={tool === 'select' ? onSelect : undefined} onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
+                      ))}
+                      {blocks.filter((b) => b.page === index && b.block_type === 'annotation').map((b) => (
+                        <Group key={b.id} onPointerDown={(e) => {
+                          if (tool === 'eraser') { e.cancelBubble = true; onErase?.(b.id) }
+                          else if (tool === 'select') onSelect?.(b.id)
+                        }}>
+                          <DrawingShape drawing={{ page: index, ...(b.meta as Omit<Drawing, 'page'>) }} selected={selectedId === b.id} />
+                        </Group>
+                      ))}
+                      {draft?.page === index && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
+                      {marquee?.page === index && <Rect {...regionBounds(marquee)} stroke="#2a63f6" strokeWidth={1.5 / scale} fill="rgba(42,99,246,0.10)" listening={false} />}
+                    </Group>
                   </Group>
                 </Layer>
                 <Layer name="chat-selection" listening={false}>
-                  {region?.page === index && <Rect {...regionBounds(region)} stroke="#2a63f6" strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} fill="rgba(42,99,246,0.12)" />}
+                  {region?.page === index && <Rect {...regionBounds(region)} x={regionBounds(region).x + originX} y={regionBounds(region).y + originY} stroke="#2a63f6" strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} fill="rgba(42,99,246,0.12)" />}
                 </Layer>
               </Stage>
             </div>

@@ -97,7 +97,7 @@ export function Inspector({ tabs, activeTab, onTabChange, open, onOpenChange, wi
               type="button"
               aria-selected={activeTab === tab.id}
               onClick={() => onTabChange(tab.id)}
-              className={`rounded-t-lg px-2.5 py-2 text-xs font-medium transition-colors ${
+              className={`rounded-t-lg px-3 py-2 text-sm font-medium transition-colors ${
                 activeTab === tab.id
                   ? 'border-b-2 border-brand-primary text-brand-primary dark:text-indigo-300'
                   : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
@@ -126,16 +126,16 @@ export function BlockInspector({ block, onDelete, onClose }: { block: Block; onD
   return (
     <div className="space-y-3 p-4 text-sm">
       <div>
-        <p className="text-[11px] uppercase tracking-wide text-neutral-400">Тип блока</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Тип блока</p>
         <p className="font-medium">{block.block_type || 'handwriting'}</p>
       </div>
       <div>
-        <p className="text-[11px] uppercase tracking-wide text-neutral-400">Распознанный текст</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Распознанный текст</p>
         <p className="whitespace-pre-wrap text-neutral-700 dark:text-neutral-300">
           {block.ocr_text || block.semantic || '—'}
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-2 text-xs text-neutral-500">
+      <div className="grid grid-cols-2 gap-2 text-sm text-neutral-500">
         <span>Страница: {block.page + 1}</span>
         <span>Размер: {Math.round(block.w)}×{Math.round(block.h)}</span>
       </div>
