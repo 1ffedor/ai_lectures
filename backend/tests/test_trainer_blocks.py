@@ -53,6 +53,31 @@ def test_trainer_block_can_attach_existing_trainer_and_be_deleted(client):
     assert client.get(path).json()['blocks'] == []
 
 
+def test_block_image_endpoint(client):
+    lecture = _lecture(client)
+    preview = client.post(
+        f"/api/lectures/{lecture['id']}/scan/preview",
+        files={'file': ('board.jpg', _jpeg(), 'image/jpeg')},
+    )
+    assert preview.status_code == 200
+    plan = preview.json()['plan']
+    for item in plan:
+        item['action'] = 'add' if item.get('new') else 'keep'
+    applied = client.post(f"/api/lectures/{lecture['id']}/scan/apply", json={'scan_id': preview.json()['scan_id'], 'plan': plan})
+    blocks = applied.json()['blocks']
+    assert blocks, 'scan should produce at least one block'
+
+    response = client.get(f"/api/blocks/{blocks[0]['id']}/image")
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'image/png'
+    assert response.content[:8] == b'\x89PNG\r\n\x1a\n'
+    assert client.get('/api/blocks/missing/image').status_code == 404
+
+    # a block without a handwriting image (trainer widget) has nothing to crop
+    widget = client.post(f"/api/lectures/{lecture['id']}/trainer-blocks", json={'page': 0, 'x': 0, 'y': 0, 'w': 100, 'h': 100, 'title': 'T'}).json()
+    assert client.get(f"/api/blocks/{widget['id']}/image").status_code == 404
+
+
 def test_trainer_block_validation(client):
     lecture = _lecture(client)
     path = f"/api/lectures/{lecture['id']}"

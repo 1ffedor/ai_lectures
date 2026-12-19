@@ -4,12 +4,14 @@ import { api, notebookPdfUrl } from '../lib/api'
 import type { LectureDetail } from '../lib/types'
 import { NotebookCanvas, type Drawing, type DrawTool, type ChatRegion, type SelectedRegion, type ViewStyle, type ZoomMode } from '../components/NotebookCanvas'
 import { LectureChat } from '../components/LectureChat'
+import { TrainerOverlay } from '../components/TrainerOverlay'
 import { Inspector, BlockInspector, useInspectorState, type InspectorTab } from '../components/Inspector'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../components/ui/Toast'
 import { usePageTitle } from '../lib/useTheme'
-import { ArrowIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectangleIcon, SelectIcon, TrainerIcon } from '../components/ui/icons'
+import { useTrainerSimulation } from '../lib/useTrainerSimulation'
+import { ArrowIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectangleIcon, SelectIcon } from '../components/ui/icons'
 import { redoHistory, undoHistory, pushHistory, type History } from '../lib/history'
 
 const PAPERS = [
@@ -23,18 +25,20 @@ const DRAW_TOOLS: { id: DrawTool; label: string; shortcut: string }[] = [
   { id: 'select', label: 'Выбор', shortcut: 'V' }, { id: 'pen', label: 'Ручка', shortcut: 'P' }, { id: 'line', label: 'Линия', shortcut: 'L' },
   { id: 'arrow', label: 'Стрелка', shortcut: 'A' }, { id: 'rectangle', label: 'Прямоугольник', shortcut: 'R' },
   { id: 'ellipse', label: 'Овал', shortcut: 'E' }, { id: 'eraser', label: 'Ластик', shortcut: 'X' },
-  { id: 'trainer', label: 'Тренажёр по фрагменту', shortcut: 'T' },
 ]
 
 const TOOL_ICONS: Record<DrawTool, ComponentType<{ className?: string }>> = {
-  select: SelectIcon, pen: PenIcon, line: LineIcon, arrow: ArrowIcon, rectangle: RectangleIcon, ellipse: EllipseIcon, eraser: EraserIcon, trainer: TrainerIcon, region: SelectIcon,
+  select: SelectIcon, pen: PenIcon, line: LineIcon, arrow: ArrowIcon, rectangle: RectangleIcon, ellipse: EllipseIcon, eraser: EraserIcon, region: SelectIcon,
 }
 
-const TOOL_BY_KEY: Record<string, DrawTool> = { v: 'select', p: 'pen', l: 'line', a: 'arrow', r: 'rectangle', e: 'ellipse', x: 'eraser', t: 'trainer' }
+const TOOL_BY_KEY: Record<string, DrawTool> = { v: 'select', p: 'pen', l: 'line', a: 'arrow', r: 'rectangle', e: 'ellipse', x: 'eraser' }
 
 const TRAINER_KINDS: { id: 'test' | 'scheme' | 'simulation'; label: string }[] = [
   { id: 'test', label: 'Тест' }, { id: 'scheme', label: 'Схема' }, { id: 'simulation', label: 'Интерактивная модель' },
 ]
+
+/** Crop of the board for a text block: the block image plus a margin so handwriting stays readable. */
+const BLOCK_CROP_PAD = 24
 
 const ZOOM_MODES: { id: ZoomMode; label: string; title: string }[] = [
   { id: 'width', label: 'По ширине', title: 'Уместить по ширине' },
@@ -86,10 +90,12 @@ export function NotebookPage() {
   const [color, setColor] = useState('#1a1a1f')
   const [strokeWidth, setStrokeWidth] = useState(3)
   const [chatRegion, setChatRegion] = useState<ChatRegion | null>(null)
+  const [selectionRegion, setSelectionRegion] = useState<SelectedRegion | null>(null)
   const [trainerRegion, setTrainerRegion] = useState<SelectedRegion | null>(null)
   const [trainerKind, setTrainerKind] = useState<'test' | 'scheme' | 'simulation'>('test')
   const [trainerTitle, setTrainerTitle] = useState('')
   const [creatingTrainer, setCreatingTrainer] = useState(false)
+  const [activeTrainerBlockId, setActiveTrainerBlockId] = useState<string | null>(null)
   const historyRef = useRef<History<LectureSnapshot>>({ past: [], future: [] })
   const [historyVersion, setHistoryVersion] = useState(0)
   const { open: inspectorOpen, setOpen: setInspectorOpen, width: inspectorWidth, setWidth: setInspectorWidth } = useInspectorState()
@@ -317,12 +323,74 @@ export function NotebookPage() {
     if (last) void eraseDrawing(last.id)
   }
 
-  // Trainer widget on a board region: open the panel, create the block on the backend.
-  function startTrainerOnRegion(region: SelectedRegion) {
-    setTrainerRegion(region)
-    setTrainerTitle('')
-    setTrainerKind('test')
+  // A rectangle dragged on the board offers two actions: ask the chat about it or build
+  // an inline trainer right there (idro-style: the trainer appears on the board itself).
+  function handleRegion(region: SelectedRegion) {
+    setSelectionRegion(region)
     setTool('select')
+    setError('')
+  }
+
+  function askAboutRegion() {
+    if (!selectionRegion) return
+    const { page: regionPage, image, x, y, w, h } = selectionRegion
+    setChatRegion({ page: regionPage, image, bounds: { x, y, w, h } })
+    setSelectionRegion(null)
+    setTab('chat')
+    setInspectorOpen(true)
+  }
+
+  function makeTrainerFromRegion() {
+    if (!selectionRegion) return
+    setTrainerRegion(selectionRegion)
+    setSelectionRegion(null)
+    setTrainerTitle('')
+    setTrainerKind('simulation')
+  }
+
+  /** Board region around a text/handwriting block, with its handwriting cropped on a white sheet. */
+  async function regionAroundBlock(block: LectureDetail['blocks'][number]): Promise<SelectedRegion | null> {
+    const x = Math.max(0, Math.round(block.x) - BLOCK_CROP_PAD)
+    const y = Math.max(0, Math.round(block.y) - BLOCK_CROP_PAD)
+    const w = Math.min(794 - x, Math.round(block.w) + BLOCK_CROP_PAD * 2)
+    const h = Math.min(1123 - y, Math.round(block.h) + BLOCK_CROP_PAD * 2)
+    const cw = Math.min(794, w)
+    const ch = Math.min(1123, h)
+    try {
+      const bytes = await api.blockImage(block.id)
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = document.createElement('canvas')
+      canvas.width = cw
+      canvas.height = ch
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, cw, ch)
+      const padX = Math.round(block.x) - x
+      const padY = Math.round(block.y) - y
+      ctx.drawImage(bitmap, padX, padY, Math.min(bitmap.width, cw - padX), Math.min(bitmap.height, ch - padY))
+      return { page: block.page, x, y, w: cw, h: ch, image: canvas.toDataURL('image/jpeg', 0.9) }
+    } catch {
+      return null
+    }
+  }
+
+  async function askAboutBlock(block: LectureDetail['blocks'][number]) {
+    const region = (await regionAroundBlock(block)) ?? { page: block.page, x: 0, y: 0, w: 0, h: 0, image: '' }
+    setChatRegion({ page: region.page, image: region.image, bounds: { x: region.x, y: region.y, w: region.w, h: region.h } })
+    setTab('chat')
+    setInspectorOpen(true)
+  }
+
+  async function trainerForBlock(block: LectureDetail['blocks'][number]) {
+    const region = await regionAroundBlock(block)
+    if (!region) {
+      toast('Не удалось подготовить фрагмент для тренажёра', 'error')
+      return
+    }
+    setTrainerRegion(region)
+    setTrainerTitle(block.ocr_text || block.semantic || '')
+    setTrainerKind('simulation')
   }
 
   async function createTrainerOnRegion() {
@@ -331,13 +399,16 @@ export function NotebookPage() {
     try {
       const block = await api.createTrainerBlock(lectureId, {
         page: trainerRegion.page, x: trainerRegion.x, y: trainerRegion.y, w: trainerRegion.w, h: trainerRegion.h,
-        kind: trainerKind, title: trainerTitle.trim(),
+        kind: trainerKind, title: trainerTitle.trim(), image: trainerRegion.image,
       })
       record()
       setLecture((prev) => prev ? { ...prev, blocks: [...prev.blocks, block] } : prev)
       setTrainerRegion(null)
+      setPage(block.page)
       setSelectedId(block.id)
       setSelectedIds([block.id])
+      // The trainer opens right on the board and starts generating from its fragment.
+      setActiveTrainerBlockId(block.id)
       toast('Тренажёр создан на доске', 'success')
     } catch (e) {
       toast((e as Error).message, 'error')
@@ -346,9 +417,24 @@ export function NotebookPage() {
     }
   }
 
+  const trainerBlock = useMemo(
+    () => lecture?.blocks.find((b) => b.id === activeTrainerBlockId && b.block_type === 'trainer') ?? null,
+    [lecture, activeTrainerBlockId],
+  )
+  const activeTrainerId = trainerBlock && typeof trainerBlock.meta.trainer_id === 'string' ? trainerBlock.meta.trainer_id : ''
+  const activeTrainer = useTrainerSimulation(activeTrainerId, Boolean(trainerBlock))
+
+  function openTrainerBlock(block: LectureDetail['blocks'][number]) {
+    if (block.block_type === 'trainer' && typeof block.meta.trainer_id === 'string' && block.meta.trainer_id) {
+      setPage(block.page)
+      setActiveTrainerBlockId(block.id)
+    }
+  }
+
   function openTrainerFromBlock(trainerId: string) {
     navigate(`/lectures/${lectureId}/trainers?trainer=${encodeURIComponent(trainerId)}`)
   }
+  void openTrainerFromBlock
 
   async function undo() {
     if (!lectureId) return
@@ -429,7 +515,8 @@ export function NotebookPage() {
         setSelectedId(null)
         setSelectedIds([])
         setTrainerRegion(null)
-        setTool((old) => (old === 'region' || old === 'trainer' ? 'select' : old))
+        setSelectionRegion(null)
+        setTool((old) => (old === 'region' ? 'select' : old))
         return
       }
       if (mod && e.key.toLowerCase() === 'z') {
@@ -719,10 +806,17 @@ export function NotebookPage() {
             strokeWidth={strokeWidth}
             onDraw={saveDrawing}
             onErase={eraseDrawing}
-            onRegion={(region) => { setChatRegion(region); setTab('chat'); setInspectorOpen(true); setTool('select'); setError('') }}
             onRegionError={setError}
-            onTrainerRegion={startTrainerOnRegion}
-            onOpenTrainer={openTrainerFromBlock}
+            onTrainerRegion={handleRegion}
+            inlineTrainer={trainerBlock && (
+              <TrainerOverlay
+                block={trainerBlock}
+                state={activeTrainer.state}
+                onClose={() => setActiveTrainerBlockId(null)}
+                onRetry={activeTrainer.retry}
+              />
+            )}
+            inlineTrainerPage={trainerBlock ? trainerBlock.page : page}
           />
         </div>
         <Inspector
@@ -744,7 +838,22 @@ export function NotebookPage() {
                 <Button variant="danger" size="sm" onClick={removeSelected}>Удалить выбранные</Button>
               </div>
             ) : selectedBlock
-              ? <BlockInspector block={selectedBlock} onDelete={removeSelected} onClose={() => selectBlock(null)} />
+              ? <BlockInspector
+                  block={selectedBlock}
+                  onDelete={removeSelected}
+                  onClose={() => selectBlock(null)}
+                  actions={selectedBlock.block_type === 'trainer'
+                    ? [
+                        { label: activeTrainerBlockId === selectedBlock.id ? 'Закрыть тренажёр' : 'Открыть тренажёр', onClick: () => (activeTrainerBlockId === selectedBlock.id ? setActiveTrainerBlockId(null) : openTrainerBlock(selectedBlock)) },
+                        { label: 'Вопрос по фрагменту', onClick: () => void askAboutBlock(selectedBlock) },
+                      ]
+                    : selectedBlock.block_type === 'annotation'
+                      ? []
+                      : [
+                          { label: 'Задать вопрос', title: 'Спросить AI-чат об этом блоке', onClick: () => void askAboutBlock(selectedBlock) },
+                          { label: 'Сделать тренажёр', title: 'Создать тренажёр прямо на доске по этому блоку', onClick: () => void trainerForBlock(selectedBlock) },
+                        ]}
+                />
               : <div className="p-4 text-sm text-neutral-500">Выберите блок на листе, чтобы увидеть его свойства.</div>
           )}
           {tab === 'chat' && (
@@ -763,6 +872,20 @@ export function NotebookPage() {
         </Inspector>
       </div>
 
+      {selectionRegion && !trainerRegion && (
+        <div
+          role="dialog"
+          aria-label="Действия с выделенным фрагментом"
+          data-testid="selection-actions"
+          className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border border-brand-border-light bg-white px-3 py-2 shadow-xl dark:border-indigo-800 dark:bg-neutral-900"
+        >
+          <span className="text-xs text-neutral-500">Фрагмент · лист {selectionRegion.page + 1} · {selectionRegion.w}×{selectionRegion.h}</span>
+          <Button variant="primary" size="sm" onClick={askAboutRegion}>Задать вопрос</Button>
+          <Button variant="ghost" size="sm" onClick={makeTrainerFromRegion}>Сделать тренажёр</Button>
+          <button type="button" onClick={() => setSelectionRegion(null)} aria-label="Снять выделение" className="grid h-7 w-7 place-items-center rounded-lg text-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800">×</button>
+        </div>
+      )}
+
       <Modal
         open={Boolean(trainerRegion)}
         title="Тренажёр по фрагменту"
@@ -778,9 +901,13 @@ export function NotebookPage() {
       >
         <div className="space-y-3">
           {trainerRegion && (
-            <p className="text-xs text-neutral-500">
-              Область выделения: лист {trainerRegion.page + 1}, {trainerRegion.w}×{trainerRegion.h} px
-            </p>
+            <div className="flex items-center gap-3 rounded-xl border border-brand-border-light p-2 dark:border-indigo-800">
+              <img src={trainerRegion.image} alt="Фрагмент для тренажёра" className="h-16 w-24 rounded-lg bg-white object-contain" />
+              <span className="text-xs text-neutral-500">
+                Фрагмент: лист {trainerRegion.page + 1}, {trainerRegion.w}×{trainerRegion.h} px.<br />
+                Тренажёр появится прямо на доске рядом с этим местом.
+              </span>
+            </div>
           )}
           <label className="block text-xs font-medium">
             Название

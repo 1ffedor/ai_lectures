@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, Response
+from pathlib import Path
 from urllib.parse import quote
 from sqlalchemy.orm import Session
 
@@ -261,6 +262,16 @@ def update_block(block_id: str, payload: BlockUpdate, db: Session = Depends(get_
     db.commit()
     db.refresh(b)
     return b
+
+
+@router.get("/api/blocks/{block_id}/image")
+def block_image(block_id: str, db: Session = Depends(get_db)):
+    """Raw PNG of a handwriting/scan block, so the client can crop it for a question or a trainer."""
+    b = _get_or_404(db, Block, block_id)
+    path = Path(get_settings().storage_dir) / (b.png_path or '')
+    if not b.png_path or not path.is_file():
+        raise HTTPException(status_code=404, detail='Изображение блока не найдено')
+    return Response(content=path.read_bytes(), media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
 
 
 @router.delete("/api/blocks/{block_id}", status_code=204)

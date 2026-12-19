@@ -33,6 +33,57 @@ def test_simulation_from_photo(client, monkeypatch):
     assert client.get('/api/trainer/saved').json()[0]['trainer_id'] == started['trainer_id']
 
 
+def test_trainer_block_simulates_its_region_image(client, monkeypatch):
+    import cv2
+    import numpy as np
+    from app.api import trainer_routes
+
+    html = '<!doctype html><html><head><title>F=ma</title></head><body><script>let x=1</script></body></html>'
+    received = {}
+
+    def fake_stream(settings, jpeg, on_progress=None):
+        received['bytes'] = len(jpeg)
+        return {'title': 'F=ma', 'html': html}
+
+    monkeypatch.setattr(trainer_routes, 'stream_simulation', fake_stream)
+    discipline = client.post('/api/disciplines', json={'title': 'Physics'}).json()
+    lecture = client.post(f"/api/disciplines/{discipline['id']}/lectures", json={'title': 'Dynamics'}).json()
+    region = cv2.imencode('.jpg', np.full((64, 64, 3), 255, dtype=np.uint8))[1].tobytes()
+    import base64
+    block = client.post(
+        f"/api/lectures/{lecture['id']}/trainer-blocks",
+        json={'page': 0, 'x': 20, 'y': 30, 'w': 200, 'h': 120, 'kind': 'simulation', 'title': 'F = ma',
+              'image': 'data:image/jpeg;base64,' + base64.b64encode(region).decode()},
+    ).json()
+    trainer_id = block['meta']['trainer_id']
+    assert client.get(f'/api/trainer/{trainer_id}/simulation').status_code == 404
+
+    started = client.post(f'/api/trainer/{trainer_id}/simulate')
+    assert started.status_code == 200
+    assert started.json()['pending'] is True
+    result = _wait_ready(client, trainer_id)
+    assert result['status'] == 'ready'
+    assert result['html'] == html
+    assert received['bytes'] > 0
+
+    # a ready trainer is not regenerated on repeated calls
+    again = client.post(f'/api/trainer/{trainer_id}/simulate').json()
+    assert again['status'] == 'ready' and again['pending'] is False
+
+
+def test_simulate_existing_trainer_errors(client):
+    assert client.post('/api/trainer/missing/simulate').status_code == 404
+    discipline = client.post('/api/disciplines', json={'title': 'Physics'}).json()
+    lecture = client.post(f"/api/disciplines/{discipline['id']}/lectures", json={'title': 'Dynamics'}).json()
+    block = client.post(
+        f"/api/lectures/{lecture['id']}/trainer-blocks",
+        json={'page': 0, 'x': 20, 'y': 30, 'w': 200, 'h': 120, 'title': 'No image'},
+    ).json()
+    # a block without a region image and without a trainer has nothing to generate from
+    assert block['meta'].get('trainer_id') is None
+    assert client.post('/api/trainer/nope/simulate').status_code == 404
+
+
 def test_simulation_records_error_status(client, monkeypatch):
     import cv2
     import numpy as np

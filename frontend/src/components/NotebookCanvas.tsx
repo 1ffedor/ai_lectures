@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Stage, Layer, Image as KonvaImage, Group, Rect, Transformer, Line, Arrow, Ellipse, Text as KonvaText } from 'react-konva'
 import type Konva from 'konva'
 import useImage from 'use-image'
@@ -7,10 +7,10 @@ import { blockFileUrl } from '../lib/api'
 import { PaperBackground, PAGE_W, PAGE_H } from './PaperBackground'
 
 export type ViewStyle = 'handwriting' | 'text' | 'mixed'
-export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region' | 'trainer'
-export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region' | 'trainer'>; color: string; width: number; points: number[] }
-export type ChatRegion = { page: number; image: string }
-export type SelectedRegion = { page: number; x: number; y: number; w: number; h: number }
+export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region'
+export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region'>; color: string; width: number; points: number[] }
+export type ChatRegion = { page: number; image: string; bounds?: { x: number; y: number; w: number; h: number } }
+export type SelectedRegion = { page: number; x: number; y: number; w: number; h: number; image: string }
 export type ZoomMode = 'fit' | 'width' | '100'
 type RegionDraft = { page: number; start: [number, number]; end: [number, number] }
 
@@ -34,10 +34,13 @@ type Props = {
   strokeWidth?: number
   onDraw?: (drawing: Drawing) => void
   onErase?: (id: string) => void
-  onRegion?: (region: ChatRegion) => void
   onRegionError?: (message: string) => void
+  /** A rectangular region dragged by the user: next step (question or trainer) is up to the page. */
   onTrainerRegion?: (region: SelectedRegion) => void
-  onOpenTrainer?: (trainerId: string) => void
+  /** Expanded trainer block: renders its generated app in a panel over the board. */
+  inlineTrainer?: ReactNode
+  /** Page (index) whose sheet hosts `inlineTrainer`. */
+  inlineTrainerPage?: number
   zoomMode?: ZoomMode | null
   onWheelZoom?: (direction: 1 | -1) => void
   /** Called when drawing reaches the sheet edge and the sheet must grow. */
@@ -330,10 +333,10 @@ export function NotebookCanvas({
   strokeWidth = 3,
   onDraw,
   onErase,
-  onRegion,
   onRegionError,
   onTrainerRegion,
-  onOpenTrainer,
+  inlineTrainer,
+  inlineTrainerPage = 0,
   zoomMode = null,
   onWheelZoom,
   onGrow,
@@ -505,7 +508,7 @@ export function NotebookCanvas({
       return
     }
     onSelect?.(null)
-    if (tool === 'region' || tool === 'trainer') {
+    if (tool === 'region') {
       const next = { page: index, start: p, end: p }
       regionRef.current = next
       regionStage.current = event.target.getStage()
@@ -568,21 +571,23 @@ export function NotebookCanvas({
         onRegionError?.('Выделите прямоугольную область немного больше.')
         return
       }
-      if (tool === 'trainer') {
-        onTrainerRegion?.({ page: currentRegion.page, x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.width), h: Math.round(bounds.height) })
-        return
-      }
+      // The same rectangular marquee picks a region for both the AI chat and the inline
+      // trainer, so the cropped image and its board coordinates are captured together.
       const overlay = stage.findOne('.chat-selection')
+      let image = ''
       try {
         overlay?.hide()
         const width = bounds.width * scale
         const height = bounds.height * scale
-        const image = stage.toDataURL({ x: bounds.x * scale, y: bounds.y * scale, width, height,
+        image = stage.toDataURL({ x: bounds.x * scale, y: bounds.y * scale, width, height,
           pixelRatio: Math.min(4, 1500 / Math.max(width, height)), mimeType: 'image/jpeg', quality: 0.87 })
-        onRegion?.({ page: currentRegion.page, image })
       } catch {
         onRegionError?.('Не удалось получить изображение. Попробуйте выделить область заново.')
+        return
       } finally { overlay?.show() }
+      onTrainerRegion?.({
+        page: currentRegion.page, x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.width), h: Math.round(bounds.height), image,
+      })
       return
     }
     const current = draftRef.current
@@ -635,7 +640,7 @@ export function NotebookCanvas({
                       <PaperBackground paperStyle={paperStyle} width={PAGE_W} height={PAGE_H} />
                       {blocks.filter((b) => b.page === index && b.block_type === 'trainer').map((b) => (
                         <TrainerBlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
-                          onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} onOpen={onOpenTrainer} />
+                          onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
                       ))}
                       {blocks.filter((b) => b.page === index && b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
                         <BlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
@@ -659,6 +664,9 @@ export function NotebookCanvas({
                 </Layer>
               </Stage>
             </div>
+            {inlineTrainer && inlineTrainerPage === index && (
+              <div className="pointer-events-none absolute inset-x-0 top-10 z-20 flex justify-center px-2">{inlineTrainer}</div>
+            )}
           </div>
         ))}
       </div>

@@ -133,6 +133,26 @@ def trainer_simulate(file: UploadFile = File(...), lecture_id: str | None = Form
     return {'trainer_id': trainer.id, 'status': trainer.status, 'title': trainer.topic, 'html': '', 'pending': True}
 
 
+@router.post('/api/trainer/{trainer_id}/simulate')
+def trainer_simulate_existing(trainer_id: str, db: Session = Depends(get_db)):
+    """Generate an interactive model for an existing trainer (e.g. a trainer block on a board)."""
+    trainer = _trainer_or_404(db, trainer_id)
+    if trainer.status == 'ready' and (trainer.config or {}).get('html'):
+        return {'trainer_id': trainer.id, 'status': 'ready', 'title': trainer.topic, 'html': '', 'pending': False}
+    if trainer.status == 'generating':
+        return {'trainer_id': trainer.id, 'status': 'generating', 'title': trainer.topic, 'html': '', 'pending': True}
+    path = Path(get_settings().storage_dir) / (trainer.image_path or '')
+    if not trainer.image_path or not path.is_file():
+        raise HTTPException(status_code=404, detail='Исходное изображение тренажёра не найдено')
+    trainer.status = 'generating'
+    trainer.config = {}
+    db.commit()
+    import threading
+    session_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    threading.Thread(target=_run_simulation, args=(trainer.id, path.read_bytes(), session_factory), daemon=True).start()
+    return {'trainer_id': trainer.id, 'status': trainer.status, 'title': trainer.topic, 'html': '', 'pending': True}
+
+
 @router.get('/api/trainer/{trainer_id}/simulation')
 def trainer_simulation(trainer_id: str, db: Session = Depends(get_db)):
     trainer = _trainer_or_404(db, trainer_id)
