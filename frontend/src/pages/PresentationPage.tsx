@@ -418,10 +418,10 @@ function TrainerSlide() {
 
 function RoadmapSlide() {
   const plans = [
-    { icon: ICON.calendar, title: 'Камера на телефоне через HTTPS', text: 'getUserMedia работает только по HTTPS вне localhost. Деплой с Caddy уже готов — осталось отладить сценарий со смартфона.' },
-    { icon: ICON.image, title: 'Точнее понимать рукопись', text: 'Сейчас глубина смысла блоков берётся из OCR-описаний. Дальше — vision-модель для рукописных формул и схем без локальных моделей.' },
-    { icon: ICON.users, title: 'Общий конспект потока', text: 'Один конспект лекции на группу: правки видны всем, история версий и откат уже есть.' },
-    { icon: ICON.pdf, title: 'Удобство на устройстве', text: 'Горячие клавиши, оффлайн-режим и быстрый экспорт PDF — чтобы тетрадью было удобно пользоваться на паре.' },
+    { icon: ICON.image, title: 'Точнее понимать рукопись', text: 'OCR-описания дают базовый смысл блоков. Дальше — облачная vision-модель для рукописных формул и схем без локальных моделей.' },
+    { icon: ICON.users, title: 'Общий конспект потока', text: 'Один конспект лекции на группу: правки видны всем, а история версий и откат уже есть в редакторе.' },
+    { icon: ICON.pdf, title: 'Удобство на паре', text: 'Быстрый экспорт PDF, оффлайн-режим и горячие клавиши для комфортной работы во время лекции.' },
+    { icon: ICON.spark, title: 'Тренажёры прямо из тетради', text: 'Сейчас тренажёр строится по фото доски — дальше можно собирать интерактивные модели из уже готовых блоков конспекта.' },
   ]
   return (
     <>
@@ -438,9 +438,9 @@ function RoadmapSlide() {
         ))}
       </div>
       <div className="pres-flow-art" aria-hidden="true">
-        <div className="pres-flow-card"><Icon path={ICON.check} /><span>Уже в MVP<small>скан, синхронизация, тетрадь, тренажёр</small></span></div>
+        <div className="pres-flow-card"><Icon path={ICON.check} /><span>Уже в MVP<small>скан, синхронизация, тетрадь, тренажёр, расписание, HTTPS</small></span></div>
         <div className="pres-flow-arrow"><Icon path="M12 4v16m0 0-6-6m6 6 6-6" /></div>
-        <div className="pres-flow-card accent"><Icon path={ICON.spark} /><span>Дальше<small>HTTPS-деплой, точный OCR, общий доступ</small></span></div>
+        <div className="pres-flow-card accent"><Icon path={ICON.spark} /><span>Дальше<small>vision-OCR, общий доступ, PDF и оффлайн</small></span></div>
       </div>
     </>
   )
