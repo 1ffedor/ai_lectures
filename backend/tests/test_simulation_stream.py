@@ -48,10 +48,27 @@ def _settings(**kw):
     )
 
 
+def _good_html(title: str = 'IRQ') -> str:
+    """A minimal app that passes the quality gate (state, engine, controls, reset)."""
+    script = (
+        'const state = { value: 0 };\n'
+        'const slider = document.getElementById("slider");\n'
+        'const out = document.getElementById("out");\n'
+        'function render() { out.textContent = state.value * 2; }\n'
+        'slider.addEventListener("input", (e) => { state.value = Number(e.target.value); render(); });\n'
+        'document.getElementById("reset").addEventListener("click", () => { state.value = 0; render(); });\n'
+        'render();\n'
+    ) * 20
+    body = '<div class="app"><h1>' + title + '</h1><input id="slider" type="range"><p id="out"></p><button id="reset">\u0421\u0431\u0440\u043e\u0441</button></div>'
+    return (
+        '<!doctype html><html><head><title>' + title + '</title></head><body>'
+        + body * 60 + '<script>' + script + '</script></body></html>'
+    )
+
+
 def test_stream_simulation_strips_fence_and_streams_progress(monkeypatch):
-    html = '<!doctype html><html><head><title>IRQ</title></head><body><script>let s=0</script></body></html>'
-    chunks = ['```html\n', '<!doctype html><html><head>', '<title>IRQ</title></head><body>',
-              '<script>let s=0</script></body></html>', '\n```']
+    html = _good_html()
+    chunks = ['```html\n', html[:60], html[60:], '\n```']
     seen = []
 
     def fake_stream(method, url, **kwargs):
@@ -89,7 +106,7 @@ def test_stream_simulation_requires_tokenwave_key(monkeypatch):
 
 
 def test_generate_simulation_is_a_streaming_wrapper(monkeypatch):
-    html = '<!doctype html><html><head><title>T</title></head><body><script>1</script></body></html>'
+    html = _good_html('T')
     monkeypatch.setattr(
         simulation.httpx,
         'stream',

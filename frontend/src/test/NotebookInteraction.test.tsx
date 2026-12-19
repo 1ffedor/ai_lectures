@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { NotebookPage } from '../pages/NotebookPage'
@@ -76,13 +76,21 @@ const lecture = {
   ],
 }
 
-function mockServer() {
+function mockServer(options: { trainerBlock?: boolean } = {}) {
   const calls: { url: string; method: string; body?: any }[] = []
+  const blocks = [...lecture.blocks]
+  if (options.trainerBlock) {
+    blocks.push({
+      id: 'tb0', lecture_id: 'lec1', scan_id: null, page: 0, x: 400, y: 400, w: 180, h: 100, z_index: 5,
+      png_path: '', ocr_text: '', semantic: 'Тренажёр', block_type: 'trainer',
+      meta: { trainer_id: 'tr0', kind: 'simulation', title: 'Старый тренажёр' },
+    } as any)
+  }
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
     if (url === '/api/lectures/lec1' && method === 'GET') {
-      return { ok: true, status: 200, json: async () => lecture }
+      return { ok: true, status: 200, json: async () => ({ ...lecture, blocks }) }
     }
     if (url.endsWith('/trainer-blocks') && method === 'POST') {
       const body = JSON.parse(String(init?.body))
@@ -94,6 +102,30 @@ function mockServer() {
           meta: { trainer_id: 'tr1', kind: body.kind, title: body.title },
         }),
       }
+    }
+    if (url === '/api/trainer/tr1/simulate' && method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ trainer_id: 'tr1', status: 'generating', title: 'Тренажёр', html: '', pending: true }) }
+    }
+    if (url === '/api/trainer/tr1/simulation' && method === 'GET') {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          trainer_id: 'tr1', status: 'ready', title: 'F = ma', html: '<!doctype html><html><body><p>F = ma</p></body></html>',
+          progress: { chars: 42, stage: 'Готово' },
+        }),
+      }
+    }
+    if (url === '/api/trainer/tr0/simulate' && method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ trainer_id: 'tr0', status: 'generating', title: 'Старый', html: '', pending: true }) }
+    }
+    if (url === '/api/trainer/tr0/simulation' && method === 'GET') {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ trainer_id: 'tr0', status: 'generating', title: 'Старый', html: '', draft_html: '<p>…</p>', draft_chars: 8, progress: { chars: 8, stage: 'Пишем разметку…' } }),
+      }
+    }
+    if (url === '/api/lectures/lec1/chat' && method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ answer: 'F = ma', model: 'deepseek-flash' }) }
     }
     if (method === 'PATCH') {
       return { ok: true, status: 200, json: async () => ({ ...lecture.blocks[0], ...JSON.parse(String(init?.body)) }) }
@@ -200,19 +232,28 @@ describe('NotebookPage keyboard shortcuts', () => {
 })
 
 describe('NotebookPage trainer widget on a board region', () => {
-  it('selects a region with the trainer tool, creates the block and renders it on the sheet', async () => {
-    const calls = mockServer()
-    const user = userEvent.setup()
-    renderNotebook()
-    await screen.findByText('Кинематика')
-    await user.click(screen.getByRole('tab', { name: 'Инструменты' }))
-    await user.click(toolButton('Тренажёр по фрагменту'))
+  /** Drag a rectangle with the region tool on the first sheet. */
+  function dragRegion() {
     const stage = screen.getAllByTestId('mock-stage')[0]
     fake.position = { x: 60, y: 60 }
     fireEvent.mouseDown(stage)
     fake.position = { x: 260, y: 180 }
     fireEvent.mouseMove(stage)
     fireEvent.mouseUp(stage)
+  }
+
+  it('selects a region, offers two actions and creates an inline trainer that appears on the board', async () => {
+    const calls = mockServer()
+    const user = userEvent.setup()
+    renderNotebook()
+    await screen.findByText('Кинематика')
+    await user.click(screen.getByRole('tab', { name: 'AI-чат' }))
+    await user.click(screen.getByRole('button', { name: '▧ Выделить область на лекции' }))
+    dragRegion()
+
+    const actions = await screen.findByRole('dialog', { name: 'Действия с выделенным фрагментом' })
+    expect(actions).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Сделать тренажёр' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Тренажёр по фрагменту' })
     expect(dialog).toBeInTheDocument()
@@ -222,31 +263,107 @@ describe('NotebookPage trainer widget on a board region', () => {
 
     await waitFor(() => expect(calls.some((c) => c.url === '/api/lectures/lec1/trainer-blocks' && c.method === 'POST')).toBe(true))
     const body = calls.find((c) => c.url === '/api/lectures/lec1/trainer-blocks')!.body
-    // page coordinates are derived from the pointer position / scale; in jsdom the
-  // container is window-wide, so the region maps somewhere inside the sheet.
-  expect(body).toMatchObject({ page: 0, kind: 'scheme', title: 'Законы Ньютона' })
-  expect(body.w).toBeGreaterThan(12)
-  expect(body.h).toBeGreaterThan(12)
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getAllByText(/Тренажёр/).length).toBeGreaterThan(0)
+    expect(body).toMatchObject({ page: 0, kind: 'scheme', title: 'Законы Ньютона' })
+    expect(body.w).toBeGreaterThan(12)
+    expect(body.h).toBeGreaterThan(12)
+    expect(body.image).toBe('data:image/jpeg;base64,region')
+
+    // the trainer opens right on the board: generation starts and the HTML app is rendered inline
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Тренажёр по фрагменту' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('trainer-overlay')).toBeInTheDocument())
+    expect(calls.some((c) => c.url === '/api/trainer/tr1/simulate' && c.method === 'POST')).toBe(true)
+    await waitFor(() => expect(screen.getByTestId('simulation-host')).toBeInTheDocument(), { timeout: 4000 })
   })
 
-  it('closes the trainer dialog with Escape', async () => {
+  it('asks the AI chat about the selected region instead of making a trainer', async () => {
     mockServer()
     const user = userEvent.setup()
     renderNotebook()
     await screen.findByText('Кинематика')
-    await user.click(screen.getByRole('tab', { name: 'Инструменты' }))
-    await user.click(toolButton('Тренажёр по фрагменту'))
-    const stage = screen.getAllByTestId('mock-stage')[0]
-    fake.position = { x: 60, y: 60 }
-    fireEvent.mouseDown(stage)
-    fake.position = { x: 260, y: 180 }
-    fireEvent.mouseMove(stage)
-    fireEvent.mouseUp(stage)
-    await screen.findByRole('dialog')
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('tab', { name: 'AI-чат' }))
+    await user.click(screen.getByRole('button', { name: /Выделить область на лекции/ }))
+    dragRegion()
+    await user.click(await screen.findByRole('button', { name: 'Задать вопрос' }))
+    expect(await screen.findByAltText('Выделенная область')).toBeInTheDocument()
+    expect(screen.queryByTestId('trainer-overlay')).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'AI-чат' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('closes the selection actions with Escape', async () => {
+    mockServer()
+    const user = userEvent.setup()
+    renderNotebook()
+    await screen.findByText('Кинематика')
+    await user.click(screen.getByRole('tab', { name: 'AI-чат' }))
+    await user.click(screen.getByRole('button', { name: '▧ Выделить область на лекции' }))
+    dragRegion()
+    await screen.findByRole('dialog', { name: 'Действия с выделенным фрагментом' })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Действия с выделенным фрагментом' })).not.toBeInTheDocument())
+  })
+
+  it('offers question and trainer actions on a selected text block', async () => {
+    const calls = mockServer()
+    const user = userEvent.setup()
+    renderNotebook()
+    await screen.findByText('Кинематика')
+    fireEvent.keyDown(window, { key: 'v' })
+    const base = fake.scale
+    const h = fake.stages['sheet-0']
+    fake.position = { x: 40 * base, y: 50 * base }
+    h.down({ ...h.background, evt: { button: 0 } })
+    fake.position = { x: 300 * base, y: 130 * base }
+    h.up(h.background)
+    // the block inspector shows both actions for a text block
+    expect(await screen.findByRole('button', { name: 'Сделать тренажёр' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Задать вопрос' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Задать вопрос' }))
+    expect(await screen.findByRole('tab', { name: 'AI-чат' })).toHaveAttribute('aria-selected', 'true')
+    // the block image is fetched to crop the fragment for the chat
+    expect(calls.some((c) => c.url === '/api/blocks/b1/image' && c.method === 'GET')).toBe(true)
+  })
+
+  it('shows the trainer as generating while it is created on the board and lists it among trainers', async () => {
+    const calls = mockServer()
+    const user = userEvent.setup()
+    renderNotebook()
+    await screen.findByText('Кинематика')
+    await user.click(screen.getByRole('tab', { name: 'AI-чат' }))
+    await user.click(screen.getByRole('button', { name: '▧ Выделить область на лекции' }))
+    dragRegion()
+    await user.click(await screen.findByRole('button', { name: 'Сделать тренажёр' }))
+    await screen.findByRole('dialog', { name: 'Тренажёр по фрагменту' })
+    await user.type(screen.getByLabelText(/Название/), 'F = ma')
+    await user.click(screen.getByRole('button', { name: 'Создать тренажёр' }))
+
+    // immediately after creation the trainer is open and reported as generating
+    const overlay = await screen.findByTestId('trainer-overlay')
+    expect(within(overlay).getByTestId('trainer-status')).toHaveTextContent(/генерируется/)
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/trainer/tr1/simulate' && c.method === 'POST')).toBe(true))
+    // the saved trainers list is reachable from the lecture and gets its own request
+    expect(screen.getByRole('link', { name: 'Тренажёры' })).toHaveAttribute('href', '/lectures/lec1/trainers')
+    // once the app is ready, the status switches to ready
+    await waitFor(() => expect(within(overlay).getByTestId('trainer-status')).toHaveTextContent('готов'), { timeout: 4000 })
+  })
+
+  it('renders the draft progress of a trainer block opened on the board', async () => {
+    mockServer({ trainerBlock: true })
+    const user = userEvent.setup()
+    renderNotebook()
+    await screen.findByText('Кинематика')
+    // select the trainer widget by marquee and open it from the inspector
+    const base = fake.scale
+    const h = fake.stages['sheet-0']
+    fake.position = { x: 380 * base, y: 380 * base }
+    h.down({ ...h.background, evt: { button: 0 } })
+    fake.position = { x: 600 * base, y: 520 * base }
+    h.up(h.background)
+    await user.click(await screen.findByRole('button', { name: 'Открыть тренажёр' }))
+    const overlay = await screen.findByTestId('trainer-overlay')
+    expect(overlay).toBeInTheDocument()
+    expect(await within(overlay).findByText(/Собираем тренажёр/)).toBeInTheDocument()
+    await user.click(within(overlay).getByRole('button', { name: 'Закрыть тренажёр' }))
+    await waitFor(() => expect(screen.queryByTestId('trainer-overlay')).not.toBeInTheDocument())
   })
 })
 
@@ -255,11 +372,12 @@ describe('NotebookPage tool buttons', () => {
     mockServer()
     renderNotebook()
     await screen.findByText('Кинематика')
-    for (const name of ['Выбор', 'Ручка', 'Линия', 'Стрелка', 'Прямоугольник', 'Овал', 'Ластик', 'Тренажёр по фрагменту']) {
+    for (const name of ['Выбор', 'Ручка', 'Линия', 'Стрелка', 'Прямоугольник', 'Овал', 'Ластик']) {
       const button = toolButton(name)
       expect(button.querySelector('svg')).not.toBeNull()
       expect(button.textContent).toContain(name)
     }
+    expect(screen.queryByRole('button', { name: 'Тренажёр по фрагменту' })).not.toBeInTheDocument()
   })
 })
 

@@ -15,7 +15,7 @@ from app.models import Trainer, TrainerAttempt
 from app.services.trainer import DeepSeekTrainer
 from app.services.trainer_prompt import build_document
 from app.services.scan import decode_image
-from app.services.simulation import generate_simulation, stream_simulation
+from app.services.simulation import generate_simulation, photo_has_material, stream_simulation
 
 router = APIRouter()
 
@@ -86,8 +86,17 @@ def _run_simulation(trainer_id: str, jpeg: bytes, session_factory=None) -> None:
             _save_progress(draft=html)
 
         _save_progress()
+        settings = get_settings()
+        usable, reason = photo_has_material(settings, jpeg)
+        if not usable:
+            events.append({'t': round(time.monotonic() - started, 1), 'stage': 'Фото не подходит', 'chars': 0})
+            trainer.status = 'error'
+            trainer.config = {'error': f'На фото нет читаемого учебного материала: {reason}. Попробуйте переснять доску.',
+                              'events': events, 'progress': {'chars': 0, 'stage': 'Фото не подходит'}}
+            db.commit()
+            return
         try:
-            result = stream_simulation(get_settings(), jpeg, on_progress=on_progress)
+            result = stream_simulation(settings, jpeg, on_progress=on_progress)
         except Exception as exc:  # noqa: BLE001 — record any failure for the client
             trainer.status = 'error'
             trainer.config = {'error': str(exc), 'events': events, 'progress': {'chars': last_chars, 'stage': last_stage},
@@ -130,6 +139,26 @@ def trainer_simulate(file: UploadFile = File(...), lecture_id: str | None = Form
     import threading
     session_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
     threading.Thread(target=_run_simulation, args=(trainer.id, jpeg.tobytes(), session_factory), daemon=True).start()
+    return {'trainer_id': trainer.id, 'status': trainer.status, 'title': trainer.topic, 'html': '', 'pending': True}
+
+
+@router.post('/api/trainer/{trainer_id}/simulate')
+def trainer_simulate_existing(trainer_id: str, db: Session = Depends(get_db)):
+    """Generate an interactive model for an existing trainer (e.g. a trainer block on a board)."""
+    trainer = _trainer_or_404(db, trainer_id)
+    if trainer.status == 'ready' and (trainer.config or {}).get('html'):
+        return {'trainer_id': trainer.id, 'status': 'ready', 'title': trainer.topic, 'html': '', 'pending': False}
+    if trainer.status == 'generating':
+        return {'trainer_id': trainer.id, 'status': 'generating', 'title': trainer.topic, 'html': '', 'pending': True}
+    path = Path(get_settings().storage_dir) / (trainer.image_path or '')
+    if not trainer.image_path or not path.is_file():
+        raise HTTPException(status_code=404, detail='Исходное изображение тренажёра не найдено')
+    trainer.status = 'generating'
+    trainer.config = {}
+    db.commit()
+    import threading
+    session_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    threading.Thread(target=_run_simulation, args=(trainer.id, path.read_bytes(), session_factory), daemon=True).start()
     return {'trainer_id': trainer.id, 'status': trainer.status, 'title': trainer.topic, 'html': '', 'pending': True}
 
 

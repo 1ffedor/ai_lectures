@@ -8,6 +8,9 @@ from sqlalchemy.orm import sessionmaker
 
 os.environ["APP_ENV"] = "test"
 os.environ["TOKENWAVE_API_KEY"] = ""
+# Tests must never call the real LLM APIs: the developer .env may carry live keys.
+os.environ["DEEPSEEK_API_KEY"] = ""
+os.environ["TRAINER_API_KEY"] = ""
 
 from app import models  # noqa: E402,F401  (register mappers before create_all)
 from app.db.base import Base, get_db  # noqa: E402

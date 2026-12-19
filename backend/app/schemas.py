@@ -34,6 +34,8 @@ class LectureUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     paper_style: str | None = None
     page_count: int | None = Field(default=None, ge=1, le=200)
+    # Per-sheet workspace extension: {"0": {"left": 80, "right": 0, "bottom": 0}}
+    board_grow: dict[str, dict[str, float]] | None = None
 
 
 class LectureOut(BaseModel):
@@ -110,6 +112,7 @@ class LectureChatRequest(BaseModel):
 
 class LectureDetail(LectureOut):
     blocks: list[BlockOut] = []
+    board_grow: dict[str, dict[str, float]] = {}
 
 
 class ScheduleImportRequest(BaseModel):

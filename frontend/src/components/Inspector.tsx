@@ -122,7 +122,9 @@ export function Inspector({ tabs, activeTab, onTabChange, open, onOpenChange, wi
   )
 }
 
-export function BlockInspector({ block, onDelete, onClose }: { block: Block; onDelete: () => void; onClose: () => void }) {
+export type BlockAction = { label: string; onClick: () => void; title?: string }
+
+export function BlockInspector({ block, onDelete, onClose, actions }: { block: Block; onDelete: () => void; onClose: () => void; actions?: BlockAction[] }) {
   return (
     <div className="space-y-3 p-4 text-sm">
       <div>
@@ -139,6 +141,16 @@ export function BlockInspector({ block, onDelete, onClose }: { block: Block; onD
         <span>Страница: {block.page + 1}</span>
         <span>Размер: {Math.round(block.w)}×{Math.round(block.h)}</span>
       </div>
+      {actions && actions.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-brand-border-light p-3 dark:border-indigo-800">
+          <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">С выделенным фрагментом</p>
+          <div className="flex flex-wrap gap-2">
+            {actions.map((action) => (
+              <Button key={action.label} variant="ghost" size="sm" title={action.title} onClick={action.onClick}>{action.label}</Button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="flex gap-2 pt-1">
         <Button variant="danger" size="sm" onClick={onDelete}>Удалить блок</Button>
         <Button variant="ghost" size="sm" onClick={onClose}>Снять выделение</Button>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Stage, Layer, Image as KonvaImage, Group, Rect, Transformer, Line, Arrow, Ellipse, Text as KonvaText } from 'react-konva'
 import type Konva from 'konva'
 import useImage from 'use-image'
@@ -7,12 +7,14 @@ import { blockFileUrl } from '../lib/api'
 import { PaperBackground, PAGE_W, PAGE_H } from './PaperBackground'
 
 export type ViewStyle = 'handwriting' | 'text' | 'mixed'
-export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region' | 'trainer'
-export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region' | 'trainer'>; color: string; width: number; points: number[] }
-export type ChatRegion = { page: number; image: string }
-export type SelectedRegion = { page: number; x: number; y: number; w: number; h: number }
+export type DrawTool = 'select' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'eraser' | 'region'
+export type Drawing = { page: number; tool: Exclude<DrawTool, 'select' | 'eraser' | 'region'>; color: string; width: number; points: number[] }
+export type ChatRegion = { page: number; image: string; bounds?: { x: number; y: number; w: number; h: number } }
+export type SelectedRegion = { page: number; x: number; y: number; w: number; h: number; image: string }
 export type ZoomMode = 'fit' | 'width' | '100'
 type RegionDraft = { page: number; start: [number, number]; end: [number, number] }
+/** Extra workspace around the A4 sheet, in page px (x can be negative to the left of the sheet). */
+export type BoardGrow = { left: number; right: number; bottom: number }
 
 type Props = {
   blocks: Block[]
@@ -34,14 +36,23 @@ type Props = {
   strokeWidth?: number
   onDraw?: (drawing: Drawing) => void
   onErase?: (id: string) => void
-  onRegion?: (region: ChatRegion) => void
   onRegionError?: (message: string) => void
+  /** A rectangular region dragged by the user: next step (question or trainer) is up to the page. */
   onTrainerRegion?: (region: SelectedRegion) => void
-  onOpenTrainer?: (trainerId: string) => void
+  /** Expanded trainer block: renders its generated app in a panel over the board. */
+  inlineTrainer?: ReactNode
+  /** Page (index) whose sheet hosts `inlineTrainer`. */
+  inlineTrainerPage?: number
   zoomMode?: ZoomMode | null
   onWheelZoom?: (direction: 1 | -1) => void
   /** Called when drawing reaches the sheet edge and the sheet must grow. */
-  onGrow?: (page: number, bounds: { left: number; right: number; bottom: number }) => void
+  onGrow?: (page: number, bounds: BoardGrow) => void
+  /** Initial workspace extension per sheet (restored so a grown board looks the same after reload). */
+  initialGrow?: BoardGrow
+  /** Page of `initialGrow` (the extension is stored per sheet). */
+  initialGrowPage?: number
+  /** Called after the board stops growing (debounced), so the extension can be saved on the server. */
+  onGrowCommit?: (bounds: BoardGrow, page: number) => void
 }
 
 export function regionBounds(region: RegionDraft) {
@@ -261,6 +272,8 @@ function TrainerBlockNode({
   const trainerId = typeof block.meta.trainer_id === 'string' ? block.meta.trainer_id : ''
   const title = typeof block.meta.title === 'string' && block.meta.title ? block.meta.title : (block.semantic || 'Тренажёр')
   const kind = typeof block.meta.kind === 'string' ? block.meta.kind : 'test'
+  // Whether the generated app already exists; a freshly created widget is still generating.
+  const ready = block.meta.status === 'ready' || Boolean(block.meta.ready)
 
   useEffect(() => {
     if (!trRef.current) return
@@ -294,8 +307,10 @@ function TrainerBlockNode({
         <KonvaText text="Тренажёр" x={14} y={12} fontSize={11} fontStyle="bold" fill="#ffffff" />
         <KonvaText text={title} x={10} y={36} width={Math.max(8, block.w - 20)} height={Math.max(8, block.h - 44)} fontSize={Math.max(13, Math.min(20, Math.round(block.h * 0.18)))}
           fontFamily="Golos Text, Segoe UI, sans-serif" fill="#1a1a1f" wrap="word" ellipsis />
-        <KonvaText text={kind === 'simulation' ? 'Интерактивная модель · двойной клик' : kind === 'scheme' ? 'Схема · двойной клик' : 'Тест · двойной клик'}
-          x={10} y={Math.max(30, block.h - 20)} width={Math.max(8, block.w - 20)} fontSize={10} fill="#475569" ellipsis />
+        <KonvaText text={ready
+          ? (kind === 'simulation' ? 'Интерактивная модель · откроется на доске' : kind === 'scheme' ? 'Схема · откроется на доске' : 'Тест · откроется на доске')
+          : 'генерируется… · откроется на доске'}
+          x={10} y={Math.max(30, block.h - 20)} width={Math.max(8, block.w - 20)} fontSize={10} fill={ready ? '#475569' : '#2a63f6'} ellipsis />
       </Group>
       {selected && (
         <Transformer
@@ -330,13 +345,16 @@ export function NotebookCanvas({
   strokeWidth = 3,
   onDraw,
   onErase,
-  onRegion,
   onRegionError,
   onTrainerRegion,
-  onOpenTrainer,
+  inlineTrainer,
+  inlineTrainerPage = 0,
   zoomMode = null,
   onWheelZoom,
   onGrow,
+  initialGrow,
+  initialGrowPage = 0,
+  onGrowCommit,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const sheetRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -350,13 +368,35 @@ export function NotebookCanvas({
   const [marquee, setMarquee] = useState<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
   const marqueeRef = useRef<{ page: number; start: [number, number]; end: [number, number] } | null>(null)
   // Growing workspace: extra margins so the sheet can extend left/right/down while drawing.
-  const [grow, setGrow] = useState({ left: 0, right: 0, bottom: 0 })
+  // `grow` widens *all* sheets (content stays aligned with its page coordinates), while the
+  // visible white sheet is clipped per page by `extent` so a grown sheet of page 1 does not
+  // leave huge empty margins around page 2.
+  const initial = initialGrow ?? { left: 0, right: 0, bottom: 0 }
+  const [grow, setGrow] = useState<BoardGrow>(initial)
   const growRef = useRef(grow)
+  const [extent, setExtent] = useState<Record<number, BoardGrow>>(() => (
+    initial.left || initial.right || initial.bottom ? { [initialGrowPage]: initial } : {}
+  ))
   const autoScroll = useRef<{ raf: number | null; dy: number; dx: number }>({ raf: null, dy: 0, dx: 0 })
   const pendingLeftShift = useRef(0)
+  const growCommit = useRef<number | null>(null)
+  const onGrowCommitRef = useRef(onGrowCommit)
+  onGrowCommitRef.current = onGrowCommit
+
+  // A different lecture/initial value resets the board extension.
+  useEffect(() => {
+    const next = initialGrow ?? { left: 0, right: 0, bottom: 0 }
+    growRef.current = next
+    setGrow(next)
+    setExtent(next.left || next.right || next.bottom ? { [initialGrowPage]: next } : {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialGrow?.left, initialGrow?.right, initialGrow?.bottom, initialGrowPage])
 
   const sheetW = PAGE_W + grow.left + grow.right
   const sheetH = PAGE_H + grow.bottom
+  // Anchor the A4 paper at the same place on screen regardless of growth, so the
+  // "fit width" scale depends on the A4 width only and the sheet does not jump the
+  // moment the workspace grows by 80px.
   const originX = grow.left
   const originY = 0
 
@@ -364,8 +404,8 @@ export function NotebookCanvas({
   // viewport width; "100%" means one sheet pixel per CSS pixel; "fit" also fits height.
   // Kept as pure functions of the (integer) zoom state so scale never accumulates float error.
   const scaleBase = zoomMode === 'fit'
-    ? Math.max(0.25, Math.min((availableWidth - 32) / sheetW, (window.innerHeight - 140) / sheetH))
-    : zoomMode === '100' ? 1 : Math.max(0.25, Math.min(1, (availableWidth - 32) / sheetW))
+    ? Math.max(0.25, Math.min((availableWidth - 32) / PAGE_W, (window.innerHeight - 140) / PAGE_H))
+    : zoomMode === '100' ? 1 : Math.max(0.25, Math.min(1, (availableWidth - 32) / PAGE_W))
   // At zoom=1 the sheet fits the viewport width; "100%" is one sheet pixel per CSS pixel.
   const scale = zoomMode === 'fit' || zoomMode === '100' ? scaleBase : scaleBase * zoom
   const selectedSet = new Set(selectedIds ?? (selectedId ? [selectedId] : []))
@@ -417,6 +457,19 @@ export function NotebookCanvas({
     }
   }
 
+  // The extension applies to the sheet being drawn on; remember its page for the commit.
+  const growPage = useRef(page)
+  useEffect(() => { growPage.current = page }, [page])
+
+  // A grow commit is debounced while the user keeps pushing the edge; flush it when
+  // the drawing stops so the extension is not lost on quick strokes.
+  function flushGrowCommit() {
+    if (!growCommit.current) return
+    window.clearTimeout(growCommit.current)
+    growCommit.current = null
+    onGrowCommitRef.current?.(growRef.current, growPage.current)
+  }
+
   function point(event: Konva.KonvaEventObject<PointerEvent>): [number, number] | null {
     const position = event.target.getStage()?.getPointerPosition()
     if (!position) return null
@@ -463,7 +516,15 @@ export function NotebookCanvas({
           // anchored so the stroke does not jump under the pointer.
           if (next.left !== g.left) pendingLeftShift.current = (next.left - g.left) * scale
           setGrow(next)
-          onGrow?.(page, next)
+          const target = growPage.current
+          setExtent((prev) => ({ ...prev, [target]: next }))
+          onGrow?.(target, next)
+          // Save the extension once the user stops pushing at the edge.
+          if (growCommit.current) window.clearTimeout(growCommit.current)
+          growCommit.current = window.setTimeout(() => {
+            onGrowCommitRef.current?.(growRef.current, growPage.current)
+            growCommit.current = null
+          }, 700)
         }
       }
       state.raf = requestAnimationFrame(tick)
@@ -505,7 +566,7 @@ export function NotebookCanvas({
       return
     }
     onSelect?.(null)
-    if (tool === 'region' || tool === 'trainer') {
+    if (tool === 'region') {
       const next = { page: index, start: p, end: p }
       regionRef.current = next
       regionStage.current = event.target.getStage()
@@ -543,6 +604,7 @@ export function NotebookCanvas({
 
   function finishDrawing(event: Konva.KonvaEventObject<PointerEvent>) {
     stopAutoScroll()
+    flushGrowCommit()
     const currentMarquee = marqueeRef.current
     if (currentMarquee) {
       const finalPoint = point(event)
@@ -568,21 +630,23 @@ export function NotebookCanvas({
         onRegionError?.('Выделите прямоугольную область немного больше.')
         return
       }
-      if (tool === 'trainer') {
-        onTrainerRegion?.({ page: currentRegion.page, x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.width), h: Math.round(bounds.height) })
-        return
-      }
+      // The same rectangular marquee picks a region for both the AI chat and the inline
+      // trainer, so the cropped image and its board coordinates are captured together.
       const overlay = stage.findOne('.chat-selection')
+      let image = ''
       try {
         overlay?.hide()
         const width = bounds.width * scale
         const height = bounds.height * scale
-        const image = stage.toDataURL({ x: bounds.x * scale, y: bounds.y * scale, width, height,
+        image = stage.toDataURL({ x: bounds.x * scale, y: bounds.y * scale, width, height,
           pixelRatio: Math.min(4, 1500 / Math.max(width, height)), mimeType: 'image/jpeg', quality: 0.87 })
-        onRegion?.({ page: currentRegion.page, image })
       } catch {
         onRegionError?.('Не удалось получить изображение. Попробуйте выделить область заново.')
+        return
       } finally { overlay?.show() }
+      onTrainerRegion?.({
+        page: currentRegion.page, x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.round(bounds.width), h: Math.round(bounds.height), image,
+      })
       return
     }
     const current = draftRef.current
@@ -599,6 +663,8 @@ export function NotebookCanvas({
 
   useEffect(() => stopAutoScroll, [])
 
+  useEffect(() => () => { if (growCommit.current) window.clearTimeout(growCommit.current) }, [])
+
   // Compensate the scroll when the sheet grows to the left, so the view stays put.
   useEffect(() => {
     const shift = pendingLeftShift.current
@@ -610,57 +676,72 @@ export function NotebookCanvas({
   return (
     <div ref={containerRef} onScroll={trackPage} className="relative h-full min-h-0 w-full overflow-auto bg-neutral-200 dark:bg-neutral-950">
       <div className="mx-auto flex min-w-max flex-col items-center gap-8 px-4 py-6">
-        {Array.from({ length: Math.max(1, pageCount) }, (_, index) => (
-          <div key={index} ref={(el) => { sheetRefs.current[index] = el }} className="relative">
-            <div className="mb-2 flex items-center justify-between text-sm font-medium text-neutral-600 dark:text-neutral-300">
-              <span>Лист {index + 1}</span>{grow.left > 0 || grow.right > 0 || grow.bottom > 0 ? <span>рабочее поле расширено</span> : <span>A4 · 210 × 297 мм</span>}
-            </div>
-            <div className="overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/5" style={{ touchAction: 'none', cursor: tool === 'select' ? 'default' : 'crosshair' }}>
-              <Stage
-                name={`sheet-${index}`}
-                width={sheetW * scale}
-                height={sheetH * scale}
-                scaleX={scale}
-                scaleY={scale}
-                onPointerDown={(e) => startDrawing(e, index)}
-                onPointerMove={moveDrawing}
-                onPointerUp={finishDrawing}
-                onPointerLeave={finishDrawing}
-                onClick={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
-                onTap={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
-              >
-                <Layer>
-                  <Group>
-                    <Group x={originX} y={originY}>
-                      <PaperBackground paperStyle={paperStyle} width={PAGE_W} height={PAGE_H} />
-                      {blocks.filter((b) => b.page === index && b.block_type === 'trainer').map((b) => (
-                        <TrainerBlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
-                          onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} onOpen={onOpenTrainer} />
-                      ))}
-                      {blocks.filter((b) => b.page === index && b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
-                        <BlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
-                          onSelect={tool === 'select' ? onSelect : undefined} onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
-                      ))}
-                      {blocks.filter((b) => b.page === index && b.block_type === 'annotation').map((b) => (
-                        <Group key={b.id} onPointerDown={(e) => {
-                          if (tool === 'eraser') { e.cancelBubble = true; onErase?.(b.id) }
-                          else if (tool === 'select') onSelect?.(b.id)
-                        }}>
-                          <DrawingShape drawing={{ page: index, ...(b.meta as Omit<Drawing, 'page'>) }} selected={selectedId === b.id} />
-                        </Group>
-                      ))}
-                      {draft?.page === index && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
-                      {marquee?.page === index && <Rect {...regionBounds(marquee)} stroke="#2a63f6" strokeWidth={1.5 / scale} fill="rgba(42,99,246,0.10)" listening={false} />}
+        {Array.from({ length: Math.max(1, pageCount) }, (_, index) => {
+          // Each sheet's white paper is clipped to its own extension (always including A4
+          // itself), so extending sheet 1 does not add empty margins around the others.
+          const own = extent[index] ?? { left: 0, right: 0, bottom: 0 }
+          const clipX = (grow.left - Math.min(own.left, grow.left)) * scale
+          const clipY = 0
+          const clipW = (PAGE_W + Math.min(own.left, grow.left) + Math.min(own.right, grow.right)) * scale
+          const clipH = (PAGE_H + Math.min(own.bottom, grow.bottom)) * scale
+          const expanded = own.left > 0 || own.right > 0 || own.bottom > 0
+          const clip = { clipX, clipY, clipWidth: clipW, clipHeight: clipH }
+          return (
+            <div key={index} ref={(el) => { sheetRefs.current[index] = el }} className="relative">
+              <div className="mb-2 flex items-center justify-between text-sm font-medium text-neutral-600 dark:text-neutral-300">
+                <span>Лист {index + 1}</span>
+                {expanded ? <span>рабочее поле расширено</span> : <span>A4 · 210 × 297 мм</span>}
+              </div>
+              <div className="overflow-hidden rounded-sm bg-white shadow-lg ring-1 ring-black/5" style={{ touchAction: 'none', cursor: tool === 'select' ? 'default' : 'crosshair' }}>
+                <Stage
+                  name={`sheet-${index}`}
+                  width={sheetW * scale}
+                  height={sheetH * scale}
+                  scaleX={scale}
+                  scaleY={scale}
+                  onPointerDown={(e) => startDrawing(e, index)}
+                  onPointerMove={moveDrawing}
+                  onPointerUp={finishDrawing}
+                  onPointerLeave={finishDrawing}
+                  onClick={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
+                  onTap={(e) => { if (e.target === e.target.getStage()) onSelect?.(null) }}
+                >
+                  <Layer {...clip}>
+                    <Group>
+                      <Group x={originX} y={originY}>
+                        <PaperBackground paperStyle={paperStyle} width={PAGE_W} height={PAGE_H} />
+                        {blocks.filter((b) => b.page === index && b.block_type === 'trainer').map((b) => (
+                          <TrainerBlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} onSelect={tool === 'select' ? onSelect : undefined}
+                            onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
+                        ))}
+                        {blocks.filter((b) => b.page === index && b.block_type !== 'annotation' && b.block_type !== 'trainer').map((b) => (
+                          <BlockNode key={b.id} block={b} selected={selectedSet.has(b.id)} viewStyle={viewStyle}
+                            onSelect={tool === 'select' ? onSelect : undefined} onMove={tool === 'select' ? onMoveBlock : undefined} onResize={onResizeBlock} />
+                        ))}
+                        {blocks.filter((b) => b.page === index && b.block_type === 'annotation').map((b) => (
+                          <Group key={b.id} onPointerDown={(e) => {
+                            if (tool === 'eraser') { e.cancelBubble = true; onErase?.(b.id) }
+                            else if (tool === 'select') onSelect?.(b.id)
+                          }}>
+                            <DrawingShape drawing={{ page: index, ...(b.meta as Omit<Drawing, 'page'>) }} selected={selectedId === b.id} />
+                          </Group>
+                        ))}
+                        {draft?.page === index && <Group listening={false}><DrawingShape drawing={draft} /></Group>}
+                        {marquee?.page === index && <Rect {...regionBounds(marquee)} stroke="#2a63f6" strokeWidth={1.5 / scale} fill="rgba(42,99,246,0.10)" listening={false} />}
+                      </Group>
                     </Group>
-                  </Group>
-                </Layer>
-                <Layer name="chat-selection" listening={false}>
-                  {region?.page === index && <Rect {...regionBounds(region)} x={regionBounds(region).x + originX} y={regionBounds(region).y + originY} stroke="#2a63f6" strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} fill="rgba(42,99,246,0.12)" />}
-                </Layer>
-              </Stage>
+                  </Layer>
+                  <Layer name="chat-selection" listening={false} {...clip}>
+                    {region?.page === index && <Rect {...regionBounds(region)} x={regionBounds(region).x + originX} y={regionBounds(region).y + originY} stroke="#2a63f6" strokeWidth={2 / scale} dash={[6 / scale, 4 / scale]} fill="rgba(42,99,246,0.12)" />}
+                  </Layer>
+                </Stage>
+              </div>
+              {inlineTrainer && inlineTrainerPage === index && (
+                <div className="pointer-events-none absolute inset-x-0 top-10 z-20 flex justify-center px-2">{inlineTrainer}</div>
+              )}
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </div>
   )

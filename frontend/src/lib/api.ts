@@ -146,6 +146,18 @@ export const api = {
   updateBlock: (blockId: string, patch: Record<string, unknown>) =>
     req<Block>(`/blocks/${blockId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteBlock: (blockId: string) => req<void>(`/blocks/${blockId}`, { method: 'DELETE' }),
+
+  // Trainers embedded into the board
+  startTrainerSimulation: (trainerId: string) =>
+    req<SimulationState>(`/trainer/${trainerId}/simulate`, { method: 'POST' }),
+  getTrainerSimulation: (trainerId: string) =>
+    req<SimulationState>(`/trainer/${trainerId}/simulation`),
+  /** Raw PNG of a handwriting/scan block, used to crop the block for a trainer or a question. */
+  blockImage: async (blockId: string) => {
+    const res = await fetch(`${BASE}/blocks/${blockId}/image`)
+    if (!res.ok) throw new Error(res.statusText)
+    return new Uint8Array(await res.arrayBuffer())
+  },
 }
 
 export const blockFileUrl = (pngPath: string) =>

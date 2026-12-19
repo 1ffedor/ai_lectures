@@ -28,6 +28,46 @@ def test_trainer_block_is_created_on_region_and_persists(client):
     assert client.get(f'/api/trainer/{trainer_id}').status_code == 200
 
 
+    # a freshly created trainer is a draft and is not in the saved list until generation starts
+    assert all(t['trainer_id'] != trainer_id for t in client.get('/api/trainer/saved').json())
+
+
+def test_trainer_block_appears_in_saved_trainers_while_generating(client, monkeypatch):
+    import base64
+    from app.api import trainer_routes
+
+    def slow_stream(settings, jpeg, on_progress=None):
+        import time
+        time.sleep(0.3)
+        return {'title': 'F = ma', 'html': '<!doctype html><html><body><script>1</script></body></html>'}
+
+    monkeypatch.setattr(trainer_routes, 'stream_simulation', slow_stream)
+    lecture = _lecture(client)
+    block = client.post(
+        f"/api/lectures/{lecture['id']}/trainer-blocks",
+        json={'page': 0, 'x': 10, 'y': 10, 'w': 200, 'h': 120, 'kind': 'simulation', 'title': 'F = ma',
+              'image': 'data:image/jpeg;base64,' + base64.b64encode(_jpeg()).decode()},
+    ).json()
+    trainer_id = block['meta']['trainer_id']
+    started = client.post(f'/api/trainer/{trainer_id}/simulate')
+    assert started.status_code == 200
+
+    listed = client.get(f"/api/trainer/saved?lecture_id={lecture['id']}").json()
+    entry = next(t for t in listed if t['trainer_id'] == trainer_id)
+    assert entry['status'] == 'generating'
+
+    import time
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        listed = client.get(f"/api/trainer/saved?lecture_id={lecture['id']}").json()
+        entry = next(t for t in listed if t['trainer_id'] == trainer_id)
+        if entry['status'] == 'ready':
+            break
+        time.sleep(0.05)
+    assert entry['status'] == 'ready'
+    assert entry['title'] == 'F = ma'
+
+
 def test_trainer_block_can_attach_existing_trainer_and_be_deleted(client):
     lecture = _lecture(client)
     path = f"/api/lectures/{lecture['id']}"
@@ -51,6 +91,31 @@ def test_trainer_block_can_attach_existing_trainer_and_be_deleted(client):
 
     assert client.delete(f"/api/blocks/{block['id']}").status_code == 204
     assert client.get(path).json()['blocks'] == []
+
+
+def test_block_image_endpoint(client):
+    lecture = _lecture(client)
+    preview = client.post(
+        f"/api/lectures/{lecture['id']}/scan/preview",
+        files={'file': ('board.jpg', _jpeg(), 'image/jpeg')},
+    )
+    assert preview.status_code == 200
+    plan = preview.json()['plan']
+    for item in plan:
+        item['action'] = 'add' if item.get('new') else 'keep'
+    applied = client.post(f"/api/lectures/{lecture['id']}/scan/apply", json={'scan_id': preview.json()['scan_id'], 'plan': plan})
+    blocks = applied.json()['blocks']
+    assert blocks, 'scan should produce at least one block'
+
+    response = client.get(f"/api/blocks/{blocks[0]['id']}/image")
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'image/png'
+    assert response.content[:8] == b'\x89PNG\r\n\x1a\n'
+    assert client.get('/api/blocks/missing/image').status_code == 404
+
+    # a block without a handwriting image (trainer widget) has nothing to crop
+    widget = client.post(f"/api/lectures/{lecture['id']}/trainer-blocks", json={'page': 0, 'x': 0, 'y': 0, 'w': 100, 'h': 100, 'title': 'T'}).json()
+    assert client.get(f"/api/blocks/{widget['id']}/image").status_code == 404
 
 
 def test_trainer_block_validation(client):
