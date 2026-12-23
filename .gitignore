@@ -30,6 +30,7 @@ backend/storage/
 backend/.cache/
 
 # IDE / OS
+/AGENTS.md
 .idea/
 .vscode/
 .DS_Store
